@@ -1,19 +1,51 @@
 <p align="center">
-    <img src="./assets/linear-app-icon.png" width="150" height="150" />
+  <img src="./assets/linear-app-icon.png" width="150" height="150" />
 </p>
 
-# Linear
+# Linear Multi-Workspace
 
-_Create, search and modify your issues from anywhere on your **Mac** or **Windows** device._
+Search and browse your connected Linear workspaces together in Raycast on macOS or Windows. Issue actions and forms keep their source workspace. This fork appears alongside the official Linear extension under **Linear Multi-Workspace**.
 
-The Linear extension brings the speed, quality and joy of the app to every corner of your **Mac** or **Windows** device.
+## Install the local extension
 
-## ❓ FAQs
+From the fork, install the locked dependencies and run Raycast's development command.
 
-**Q1. How do I log in?**
+```sh
+cd extensions/linear
+npm ci
+npm run dev
+```
 
-**Ans.** The extension securely uses OAuth to authenticate with Linear.
+Search for **Manage Linear Workspaces** under **Linear Multi-Workspace**. To update an existing Raycast shortcut or Quicklink, pick the matching command from this extension and use Raycast's **Copy Deeplink** action. The fork's manifest name is `linear-multi-workspace`.
 
-**Q2. How do I switch workspaces?**
+## Connect workspaces and set a default
 
-**Ans.** You can't switch workspaces on the fly; however, you can go to `Preferences`, `click` "Logout" then run any `command` now selecting the appropriate workspace.
+1. Open [Linear’s API key settings](https://linear.app/settings/account/security) in the workspace you want to connect. Create a personal API key with access to the teams and operations you plan to use.
+2. In Raycast, run **Manage Linear Workspaces** and choose **Add Workspace** at the bottom of the list. Paste the key into the password field. Raycast verifies the workspace and user with Linear, then displays both names.
+3. Repeat for each workspace. Search and notification commands default to **All Workspaces** when at least two are connected. Choose **Use Workspace** from a workspace's actions to start those commands with one workspace. Select **All Workspaces** and choose **Use All Workspaces for Reads** to restore the combined default.
+4. Use **Update API Key** to replace a key with one from the same workspace and user. Expired or revoked keys prompt for an update. A key with restricted permissions can still use the operations Linear grants it.
+
+The extension stores keys in Raycast's encrypted LocalStorage. **Disconnect Workspace** removes its key, drafts, and cached data. Manage the key itself in Linear. Opening an issue command refreshes the organization logo for each workspace it displays. [Raycast storage](https://developers.raycast.com/api-reference/storage)
+
+## Search, notifications, and issue actions
+
+- **Search Issues**, **My Issues**, **Created Issues**, and **Favorites** group results by workspace. Issue rows and detail headings show the source organization's logo. If the logo is missing or fails to load, a rounded icon shows the workspace's initials in a color assigned to that workspace. The workspace name is available on the row icon and in issue details. In **My Issues**, each workspace uses the user associated with its API key.
+- **Search Projects**, **Search Documents**, **Search Custom Views**, and **Active Cycle** identify the workspace for each result or team. Where a command has a **Filter by Workspace** dropdown or action, the selection applies only to that command.
+- **Notifications** and **Unread Notifications** group results by workspace. The menu shows a partial count if a workspace could not load. **Mark All as Read in [workspace]** applies to the unread items shown in that workspace. Open notifications from a workspace's menu section to see its inbox alone.
+- If one workspace fails to load, results from other workspaces remain available. Issue details, comments, updates, and child views keep the source workspace of the row you opened. Two workspaces can each contain an `ENG-1`.
+
+## Create issues and projects
+
+With several connections, **Create Issue** and **Create Project** start with a workspace-labeled team picker. The team sets the workspace for the form. To create a multi-team project, select additional teams from that same workspace. Creating from an existing team, cycle, or parent issue uses its workspace directly. Saved drafts appear under their workspace with the draft title.
+
+**Create Issue for Myself** and **Quick Add Comment to Issue** accept an optional **Workspace** argument. Use the organization ID or the URL key, such as `alpha` from `https://linear.app/alpha/issue/ENG-1`. Save this value in the Raycast Quicklink or shortcut for direct execution. A full Linear issue URL also determines the comment's workspace. When both are supplied, the workspace argument and URL must agree.
+
+With several connections, a new quick issue or a comment on a short ID such as `ENG-1` opens a workspace picker with the entered title or comment intact. Closing the picker cancels the action. With one connection, the quick command runs directly. Use **Set Quick Issue Defaults** on each workspace to set its team key and status.
+
+If Raycast supplies an older draft whose team cannot identify the original workspace, choose the workspace and reselect the team and related fields.
+
+## Raycast AI
+
+Use the **Linear Multi-Workspace** extension in Raycast AI. Ask to search across workspaces or name the workspace to narrow the search. The `search-workspaces` tool returns results grouped by organization, with a separate cursor and error state for each workspace. Mention searches for issues, projects, and users use the configured default scope. Issue mentions show the status beside the Issue identifier.
+
+For a write, name the workspace, provide a full Linear URL, or select a mention. AI can use `list-workspaces` to resolve the workspace and passes the selected connection to confirmations for deletion and label changes. Mentions keep their source workspace when the default changes. Select the resource again if Raycast encounters an older mention without workspace information.
