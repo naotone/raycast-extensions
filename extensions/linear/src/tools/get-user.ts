@@ -1,5 +1,15 @@
 import { resolveUser } from "./linearUtils";
 import { serializeUser } from "./serializers";
 import { withLinear } from "./withLinear";
-type Input = { /** User ID, name, email, or "me" */ query: string };
-export default withLinear(async ({ query }: Input) => serializeUser(await resolveUser(query)));
+interface Input {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
+  /** User ID, name, email, or "me" */ query: string;
+}
+const execute = withLinear({
+  references: { query: "users" },
+})(async ({ query }: Input, session) => serializeUser(await resolveUser(session, query)));
+
+export default function getUser(input: Input) {
+  return execute(input);
+}

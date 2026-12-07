@@ -1,9 +1,13 @@
 import { addParentInitiatives, initiativeInput, InitiativeUpdateInput } from "./initiativeUtils";
-import { applyPatch, client, ContentPatch, resolveInitiative } from "./linearUtils";
+import { applyPatch, ContentPatch, resolveInitiative } from "./linearUtils";
 import { serializeInitiative } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = {
+interface Input {
+  /** Linear organization ID from list-workspaces. Required when multiple workspaces are connected. */
+  workspaceId?: string;
+  /** Connection ID from list-workspaces, search-workspaces, or the resource. */
+  workspaceConnectionId?: string;
   id?: string;
   name?: string;
   summary?: string;
@@ -29,16 +33,25 @@ type Input = {
   leadTeam?: string;
   parentInitiatives?: string[];
   labels?: string[];
-};
+}
 
-export default withLinear(async (input: Input) => {
-  const existing = input.id ? await resolveInitiative(input.id) : undefined;
+const execute = withLinear({
+  write: true,
+  references: {
+    id: "initiatives",
+    owner: "users",
+    leadTeam: "teams",
+    parentInitiatives: "initiatives",
+    labels: "labels",
+  },
+})(async (input: Input, session) => {
+  const existing = input.id ? await resolveInitiative(session, input.id) : undefined;
   if (!existing && !input.name) throw new Error("name is required when creating an initiative.");
   if (input.description !== undefined && input.patch) throw new Error("Pass description or patch, not both.");
   const description = input.patch
     ? applyPatch(existing?.content ?? "", input.patch as ContentPatch[])
     : input.description;
-  const resolved = await initiativeInput({
+  const resolved = await initiativeInput(session, {
     ...input,
     description,
     owner: input.owner === "null" ? null : input.owner,
@@ -46,14 +59,18 @@ export default withLinear(async (input: Input) => {
   });
   let initiative;
   if (existing) {
-    const result = await client().updateInitiative(existing.id, resolved as InitiativeUpdateInput);
+    const result = await session.linearClient.updateInitiative(existing.id, resolved as InitiativeUpdateInput);
     if (!result.success || !result.initiative) throw new Error("Failed to update initiative.");
     initiative = await result.initiative;
   } else {
-    const result = await client().createInitiative({ ...resolved, name: input.name! });
+    const result = await session.linearClient.createInitiative({ ...resolved, name: input.name! });
     if (!result.success || !result.initiative) throw new Error("Failed to create initiative.");
     initiative = await result.initiative;
   }
-  await addParentInitiatives(initiative, input.parentInitiatives);
+  await addParentInitiatives(session, initiative, input.parentInitiatives);
   return serializeInitiative(initiative);
 });
+
+export default function saveInitiative(input: Input) {
+  return execute(input);
+}

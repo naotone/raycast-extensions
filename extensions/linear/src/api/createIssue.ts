@@ -1,6 +1,5 @@
-import { getLinearClient } from "../api/linearClient";
-
 import { IssueFragment, IssueResult } from "./getIssues";
+import type { LinearClients } from "./linearClient";
 
 export type CreateIssuePayload = {
   title: string;
@@ -18,8 +17,8 @@ export type CreateIssuePayload = {
   parentId?: string;
 };
 
-export async function createIssue(payload: CreateIssuePayload) {
-  const { graphQLClient } = getLinearClient();
+export async function createIssue(clients: LinearClients, payload: CreateIssuePayload) {
+  const { graphQLClient } = clients;
 
   const title = payload.title.replace(/"/g, "\\$&");
   const description = payload.description?.replace(/\n/g, "\\n")?.replace(/"/g, "\\$&");
@@ -89,8 +88,8 @@ type CreateSubIssuePayload = {
   stateId?: string;
 };
 
-export async function createSubIssue(payload: CreateSubIssuePayload) {
-  const { graphQLClient } = getLinearClient();
+export async function createSubIssue(clients: LinearClients, payload: CreateSubIssuePayload) {
+  const { graphQLClient } = clients;
 
   const title = payload.title.replace(/"/g, "\\$&");
   const description = payload.description?.replace(/\n/g, "\\n").replace(/"/g, "\\$&");

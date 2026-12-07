@@ -9,13 +9,15 @@ import {
   Team,
   User,
   WorkflowState,
+  type LinearClient,
 } from "@linear/sdk";
 import { getPreferenceValues } from "@raycast/api";
 
-import { getLinearClient } from "../api/linearClient";
-
 import { LabelResult } from "./getLabels";
+import type { LinearClients } from "./linearClient";
 import { getPaginated, PageInfo } from "./pagination";
+
+type IssueFilter = NonNullable<Parameters<LinearClient["issues"]>[0]>["filter"];
 
 const DEFAULT_PAGE_SIZE = 50;
 const DEFAULT_LIMIT = 50;
@@ -106,6 +108,7 @@ export const IssueFragment = `
     state {
       type
       color
+      name
     }
   }
   project {
@@ -150,15 +153,17 @@ export type IssueResult = Pick<
 } & {
   cycle?: Pick<Cycle, "id" | "number" | "startsAt" | "endsAt" | "completedAt">;
 } & {
-  parent?: Pick<Issue, "id" | "title" | "number"> & { state: Pick<WorkflowState, "type" | "color"> };
+  parent?: Pick<Issue, "id" | "title" | "number"> & {
+    state: Pick<WorkflowState, "type" | "color"> & { name?: string };
+  };
 } & {
   project?: Pick<Project, "id" | "name" | "icon" | "color">;
 } & {
   projectMilestone?: Pick<ProjectMilestone, "id" | "name" | "targetDate">;
 };
 
-export async function getLastUpdatedIssues(after?: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getLastUpdatedIssues(clients: LinearClients, after?: string) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { issues: { nodes: IssueResult[]; pageInfo: { endCursor: string; hasNextPage: boolean } } },
     Record<string, unknown>
@@ -182,15 +187,21 @@ export async function getLastUpdatedIssues(after?: string) {
   return { issues: data?.issues.nodes, pageInfo: data?.issues.pageInfo };
 }
 
-export async function searchIssues(query: string, after?: string, first = 25) {
-  const { graphQLClient } = getLinearClient();
+export async function searchIssues(
+  clients: LinearClients,
+  query: string,
+  after?: string,
+  first = 25,
+  filter?: IssueFilter,
+) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { searchIssues: { nodes: IssueResult[]; pageInfo: { endCursor: string; hasNextPage: boolean } } },
-    { term: string; after?: string; first?: number; includeArchived?: boolean }
+    { term: string; after?: string; first: number; includeArchived: boolean; filter?: IssueFilter }
   >(
     `
-      query($term: String!, $after: String, $first: Int, $includeArchived: Boolean) {
-        searchIssues(first: $first, term: $term, after: $after, includeArchived: $includeArchived) {
+      query($term: String!, $after: String, $first: Int, $includeArchived: Boolean, $filter: IssueFilter) {
+        searchIssues(first: $first, term: $term, after: $after, includeArchived: $includeArchived, filter: $filter) {
           nodes {
             ${IssueFragment}
           }
@@ -201,14 +212,14 @@ export async function searchIssues(query: string, after?: string, first = 25) {
         }
       }
     `,
-    { term: query, after, first, includeArchived: false },
+    { term: query, after, first, includeArchived: false, filter },
   );
 
   return { issues: data?.searchIssues.nodes, pageInfo: data?.searchIssues.pageInfo };
 }
 
-export async function filterIssues(filter: string, after?: string, first = 25) {
-  const { graphQLClient } = getLinearClient();
+export async function filterIssues(clients: LinearClients, filter: string, after?: string, first = 25) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { issues: { nodes: IssueResult[]; pageInfo: { endCursor: string; hasNextPage: boolean } } },
     { filter: string; after?: string; first?: number }
@@ -232,8 +243,8 @@ export async function filterIssues(filter: string, after?: string, first = 25) {
   return { issues: data?.issues.nodes, pageInfo: data?.issues.pageInfo };
 }
 
-export async function getLastCreatedIssues() {
-  const { graphQLClient } = getLinearClient();
+export async function getLastCreatedIssues(clients: LinearClients) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<{ issues: { nodes: IssueResult[] } }, Record<string, unknown>>(
     `
       query {
@@ -249,77 +260,86 @@ export async function getLastCreatedIssues() {
   return data?.issues.nodes;
 }
 
-export async function getMyIssues() {
-  const { graphQLClient } = getLinearClient();
+async function getViewerIssuePage(clients: LinearClients, field: "assignedIssues" | "createdIssues", after?: string) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
-    { viewer: { assignedIssues: { nodes: IssueResult[] } } },
+    { viewer: Record<typeof field, { nodes: IssueResult[]; pageInfo: PageInfo }> },
     Record<string, unknown>
   >(
     `
-      query {
+      query MyWorkspaceIssues($after: String) {
         viewer {
-          assignedIssues(orderBy: updatedAt${getCompletedIssuesFilter()}) {
+          ${field}(first: 50, after: $after, orderBy: updatedAt${getCompletedIssuesFilter()}) {
             nodes {
               ${IssueFragment}
             }
+            pageInfo { hasNextPage endCursor }
           }
         }
       }
     `,
+    { after },
   );
-
-  return data?.viewer.assignedIssues.nodes;
+  const page = data?.viewer[field];
+  return { data: page?.nodes ?? [], cursor: page?.pageInfo.hasNextPage ? page.pageInfo.endCursor : undefined };
 }
 
-export async function getCreatedIssues() {
-  const { graphQLClient } = getLinearClient();
-  const { data } = await graphQLClient.rawRequest<
-    { viewer: { createdIssues: { nodes: IssueResult[] } } },
-    Record<string, unknown>
+export async function getMyIssues(clients: LinearClients) {
+  return (await getViewerIssuePage(clients, "assignedIssues")).data;
+}
+
+export async function getCreatedIssues(clients: LinearClients) {
+  return (await getViewerIssuePage(clients, "createdIssues")).data;
+}
+
+async function querySubscribedIssues(clients: LinearClients, after: string | undefined, first: number, query?: string) {
+  const filter: IssueFilter = {
+    subscribers: { some: { isMe: { eq: true } } },
+    ...(preferences.shouldHideRedundantIssues ? { completedAt: { null: true }, canceledAt: { null: true } } : {}),
+  };
+  if (query) {
+    const { issues, pageInfo } = await searchIssues(clients, query, after, first, filter);
+    return { nodes: issues ?? [], pageInfo };
+  }
+
+  const { data } = await clients.graphQLClient.rawRequest<
+    { issues: { nodes: IssueResult[]; pageInfo: PageInfo } },
+    { after?: string; first: number; filter: IssueFilter }
   >(
     `
-      query {
-        viewer {
-          createdIssues(orderBy: updatedAt${getCompletedIssuesFilter()}) {
-            nodes {
-              ${IssueFragment}
-            }
+      query SubscribedIssues($after: String, $first: Int!, $filter: IssueFilter!) {
+        issues(first: $first, after: $after, orderBy: updatedAt, filter: $filter) {
+          nodes {
+            ${IssueFragment}
+          }
+          pageInfo {
+            hasNextPage
+            endCursor
           }
         }
       }
     `,
+    { after, first, filter },
   );
-
-  return data?.viewer.createdIssues.nodes;
+  return { nodes: data?.issues.nodes ?? [], pageInfo: data?.issues.pageInfo };
 }
 
-export async function getSubscribedIssues() {
-  const { graphQLClient } = getLinearClient();
+export async function getSubscribedIssuesPage(
+  clients: LinearClients,
+  after?: string,
+  first = getPageLimits().pageSize,
+  query?: string,
+) {
+  const { nodes, pageInfo } = await querySubscribedIssues(clients, after, first, query);
+  return { data: nodes, cursor: pageInfo?.hasNextPage ? pageInfo.endCursor : undefined };
+}
 
+export async function getSubscribedIssues(clients: LinearClients) {
   const { pageSize, pageLimit } = getPageLimits();
-
   return getPaginated(
-    async (cursor) =>
-      graphQLClient.rawRequest<{ issues: { nodes: IssueResult[]; pageInfo: PageInfo } }, Record<string, unknown>>(
-        `
-          query($cursor: String) {
-            issues(first: ${pageSize}, after: $cursor, orderBy: updatedAt, filter: { subscribers: { some: { isMe: { eq: true } } }${getCompletedIssuesFilter(
-              { inFilterBlock: true, addComma: true },
-            )} }) {
-              nodes {
-                ${IssueFragment}
-              }
-              pageInfo {
-                hasNextPage
-                endCursor
-              }
-            }
-          }
-        `,
-        { cursor },
-      ),
-    (r) => r.data?.issues.pageInfo,
-    (accumulator: IssueResult[], currentValue) => accumulator.concat(currentValue.data?.issues.nodes || []),
+    (after) => querySubscribedIssues(clients, after, pageSize),
+    (page) => page.pageInfo,
+    (issues: IssueResult[], { nodes }) => issues.concat(nodes),
     [],
     pageLimit,
   );
@@ -327,23 +347,28 @@ export async function getSubscribedIssues() {
 
 export type MyIssuesView = "assigned" | "created" | "subscribed";
 
-export function getMyIssuesByView(view: MyIssuesView) {
+export async function getMyIssuesPage(clients: LinearClients, view: MyIssuesView, after?: string) {
+  if (view === "subscribed") return getSubscribedIssuesPage(clients, after);
+  return getViewerIssuePage(clients, view === "assigned" ? "assignedIssues" : "createdIssues", after);
+}
+
+export function getMyIssuesByView(clients: LinearClients, view: MyIssuesView) {
   switch (view) {
     case "assigned":
-      return getMyIssues();
+      return getMyIssues(clients);
     case "created":
-      return getCreatedIssues();
+      return getCreatedIssues(clients);
     case "subscribed":
-      return getSubscribedIssues();
+      return getSubscribedIssues(clients);
   }
 }
 
-export async function getActiveCycleIssues(cycleId?: string) {
+export async function getActiveCycleIssues(clients: LinearClients, cycleId?: string) {
   if (!cycleId) {
     return [];
   }
 
-  const { graphQLClient } = getLinearClient();
+  const { graphQLClient } = clients;
 
   const { pageSize, pageLimit } = getPageLimits();
 
@@ -379,8 +404,8 @@ export async function getActiveCycleIssues(cycleId?: string) {
   return nodes;
 }
 
-export async function getProjectIssues(projectId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getProjectIssues(clients: LinearClients, projectId: string) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<{ issues: { nodes: IssueResult[] } }, Record<string, unknown>>(
     `
       query($projectId: ID) {
@@ -400,8 +425,8 @@ export async function getProjectIssues(projectId: string) {
   return data?.issues.nodes;
 }
 
-export async function getProjectMilestoneIssues(milestoneId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getProjectMilestoneIssues(clients: LinearClients, milestoneId: string) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<{ issues: { nodes: IssueResult[] } }, Record<string, unknown>>(
     `
       query($milestoneId: ID) {
@@ -421,8 +446,8 @@ export async function getProjectMilestoneIssues(milestoneId: string) {
   return data?.issues.nodes;
 }
 
-export async function getSubIssues(issueId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getSubIssues(clients: LinearClients, issueId: string) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { issue: { children: { nodes: IssueResult[] } } },
     Record<string, unknown>
@@ -459,8 +484,8 @@ export type IssuePromptResult = Pick<Issue, "identifier" | "title" | "branchName
   children: { nodes: IssuePromptRelative[] };
 };
 
-export async function getIssuePromptData(issueId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getIssuePromptData(clients: LinearClients, issueId: string) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<{ issue: IssuePromptResult }, Record<string, unknown>>(
     `
@@ -513,8 +538,8 @@ export type CommentResult = Pick<Comment, "id" | "body" | "createdAt" | "url"> &
   user: Pick<User, "id" | "displayName" | "avatarUrl" | "email">;
 };
 
-export async function getComments(issueId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getComments(clients: LinearClients, issueId: string) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<
     { issue: { comments: { nodes: CommentResult[] } } },
@@ -577,8 +602,8 @@ export type IssueDetailResult = IssueResult &
     };
   };
 
-export async function getIssueDetail(issueId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getIssueDetail(clients: LinearClients, issueId: string) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<{ issue: IssueDetailResult }, Record<string, unknown>>(
     `

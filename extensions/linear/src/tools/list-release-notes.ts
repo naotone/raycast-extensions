@@ -1,12 +1,14 @@
 import { LinearClient, PaginationOrderBy } from "@linear/sdk";
 
-import { afterDate, client, collect, PageInput, resolveRelease, resolveReleasePipeline } from "./linearUtils";
+import { afterDate, collect, PageInput, resolveRelease, resolveReleasePipeline } from "./linearUtils";
 import { serializeRelease, serializeReleaseNote } from "./serializers";
 import { withLinear } from "./withLinear";
 
 type ReleaseNoteFilter = NonNullable<Parameters<LinearClient["releaseNotes"]>[0]>["filter"];
 
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
@@ -20,9 +22,12 @@ interface Input extends PageInput {
   includeArchived?: boolean;
 }
 
-export default withLinear(async (input: Input) => {
-  const pipeline = input.pipeline ? await resolveReleasePipeline(input.pipeline) : undefined;
-  const release = input.release ? await resolveRelease(input.release) : undefined;
+const execute = withLinear({ references: { pipeline: "release-pipelines", release: "releases" } })(async (
+  input: Input,
+  session,
+) => {
+  const pipeline = input.pipeline ? await resolveReleasePipeline(session, input.pipeline) : undefined;
+  const release = input.release ? await resolveRelease(session, input.release) : undefined;
   const createdAfter = afterDate(input.createdAt);
   const updatedAfter = afterDate(input.updatedAt);
   const filter: ReleaseNoteFilter = {
@@ -34,7 +39,7 @@ export default withLinear(async (input: Input) => {
   };
   const result = await collect(
     ({ first, after }) =>
-      client().releaseNotes({
+      session.linearClient.releaseNotes({
         first,
         after,
         filter,
@@ -53,3 +58,7 @@ export default withLinear(async (input: Input) => {
     ),
   };
 });
+
+export default function listReleaseNotes(input: Input) {
+  return execute(input);
+}

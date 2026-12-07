@@ -1,17 +1,7 @@
-import {
-  CustomView,
-  Cycle,
-  Document,
-  Issue,
-  IssueLabel,
-  Project,
-  Initiative,
-  Team,
-  User,
-  WorkflowState,
-} from "@linear/sdk";
+import { CustomView, Cycle, Document, IssueLabel, Project, Initiative, Team, User } from "@linear/sdk";
 
-import { getLinearClient } from "../api/linearClient";
+import { IssueFragment, type IssueResult } from "./getIssues";
+import type { LinearClients } from "./linearClient";
 
 export type Favorite = {
   id: string;
@@ -24,9 +14,7 @@ export type Favorite = {
     team: Pick<Team, "key">;
   };
   document?: Pick<Document, "id" | "color" | "title" | "slugId">;
-  issue?: Pick<Issue, "id" | "title" | "url"> & {
-    state: Pick<WorkflowState, "id" | "type" | "name" | "color">;
-  };
+  issue?: IssueResult;
   label?: Pick<IssueLabel, "id" | "name" | "color">;
   project?: Pick<Project, "id" | "name" | "icon" | "color" | "url">;
   initiative?: Pick<Initiative, "id" | "name" | "color" | "icon">;
@@ -34,8 +22,8 @@ export type Favorite = {
   updatedAt: string;
 };
 
-export async function getFavorites() {
-  const { graphQLClient } = getLinearClient();
+export async function getFavorites(clients: LinearClients) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { viewer: { organization: { urlKey: string } }; favorites: { nodes: Favorite[] } },
     Record<string, unknown>
@@ -75,15 +63,7 @@ export async function getFavorites() {
               title
             }
             issue {
-              id
-              state {
-                id
-                type
-                name
-                color
-              }
-              title
-              url
+              ${IssueFragment}
             }
             label {
               id

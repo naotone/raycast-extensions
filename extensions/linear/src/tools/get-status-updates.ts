@@ -1,15 +1,8 @@
 import { LinearClient, PaginationOrderBy } from "@linear/sdk";
 
-import {
-  afterDate,
-  client,
-  collect,
-  PageInput,
-  resolveInitiative,
-  resolveProject,
-  resolveUser,
-  tryGet,
-} from "./linearUtils";
+import type { WorkspaceSession } from "../workspaces/connection";
+
+import { afterDate, collect, PageInput, resolveInitiative, resolveProject, resolveUser, tryGet } from "./linearUtils";
 import { mapPage, serializeStatusUpdate } from "./serializers";
 import { withLinear } from "./withLinear";
 
@@ -17,6 +10,8 @@ type ProjectUpdateFilter = NonNullable<Parameters<LinearClient["projectUpdates"]
 type InitiativeUpdateFilter = NonNullable<Parameters<LinearClient["initiativeUpdates"]>[0]>["filter"];
 
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
@@ -32,12 +27,14 @@ interface Input extends PageInput {
 }
 
 /** Lists project or initiative status updates, or fetches one by `id`. The update kind is inferred when `type` is omitted, so asking for "recent updates" does not fail on a missing discriminator. */
-export default withLinear(async (input: Input) => {
+const execute = withLinear({
+  references: { id: "status-updates", project: "projects", initiative: "initiatives", user: "users" },
+})(async (input: Input, session) => {
   const type = input.type ?? (input.initiative && !input.project ? "initiative" : "project");
-  if (input.id) return serializeStatusUpdate(await fetchStatusUpdate(input.id, input.type));
-  const project = input.project ? await resolveProject(input.project) : undefined;
-  const initiative = input.initiative ? await resolveInitiative(input.initiative) : undefined;
-  const user = input.user ? await resolveUser(input.user) : undefined;
+  if (input.id) return serializeStatusUpdate(await fetchStatusUpdate(session, input.id, input.type));
+  const project = input.project ? await resolveProject(session, input.project) : undefined;
+  const initiative = input.initiative ? await resolveInitiative(session, input.initiative) : undefined;
+  const user = input.user ? await resolveUser(session, input.user) : undefined;
   const createdAfter = afterDate(input.createdAt);
   const updatedAfter = afterDate(input.updatedAt);
   const orderBy = input.orderBy === "createdAt" ? PaginationOrderBy.CreatedAt : PaginationOrderBy.UpdatedAt;
@@ -50,7 +47,13 @@ export default withLinear(async (input: Input) => {
     };
     const page = await collect(
       ({ first, after }) =>
-        client().projectUpdates({ first, after, filter, includeArchived: input.includeArchived, orderBy }),
+        session.linearClient.projectUpdates({
+          first,
+          after,
+          filter,
+          includeArchived: input.includeArchived,
+          orderBy,
+        }),
       input,
     );
     return mapPage(page, serializeStatusUpdate);
@@ -63,15 +66,25 @@ export default withLinear(async (input: Input) => {
   };
   const page = await collect(
     ({ first, after }) =>
-      client().initiativeUpdates({ first, after, filter, includeArchived: input.includeArchived, orderBy }),
+      session.linearClient.initiativeUpdates({
+        first,
+        after,
+        filter,
+        includeArchived: input.includeArchived,
+        orderBy,
+      }),
     input,
   );
   return mapPage(page, serializeStatusUpdate);
 });
 
+export default function getStatusUpdates(input: Input) {
+  return execute(input);
+}
+
 /** Fetches a single status update. Without an explicit type, an ID that is not a project update is retried as an initiative update. */
-async function fetchStatusUpdate(id: string, type: Input["type"]) {
-  if (type === "initiative") return client().initiativeUpdate(id);
-  if (type === "project") return client().projectUpdate(id);
-  return (await tryGet(() => client().projectUpdate(id))) ?? client().initiativeUpdate(id);
+async function fetchStatusUpdate(session: WorkspaceSession, id: string, type: Input["type"]) {
+  if (type === "initiative") return session.linearClient.initiativeUpdate(id);
+  if (type === "project") return session.linearClient.projectUpdate(id);
+  return (await tryGet(() => session.linearClient.projectUpdate(id))) ?? session.linearClient.initiativeUpdate(id);
 }

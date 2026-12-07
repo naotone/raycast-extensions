@@ -1,19 +1,15 @@
-import { useCachedPromise } from "@raycast/utils";
-
-import { getLinearClient } from "../api/linearClient";
+import { useWorkspacePromise } from "./useWorkspacePromise";
 
 export default function useUsers(query: string = "") {
-  const { linearClient } = getLinearClient();
-
-  const { data, error, isLoading } = useCachedPromise(
-    async (contains: string) => {
-      const users = await linearClient.users(
+  const { data, error, isLoading } = useWorkspacePromise(
+    "useUsers",
+    async (session, contains: string) => {
+      const users = await session.linearClient.users(
         contains.trim().length > 0 ? { filter: { name: { containsIgnoreCase: contains } } } : undefined,
       );
       return { users: users?.nodes ?? [], hasMoreUsers: !!users?.pageInfo?.hasNextPage };
     },
     [query],
-    { initialData: [] },
   );
 
   return {

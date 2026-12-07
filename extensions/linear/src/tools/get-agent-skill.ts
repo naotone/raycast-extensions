@@ -1,6 +1,15 @@
-import { client } from "./linearUtils";
 import { serializeAgentSkill } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = { /** Agent skill ID */ id: string };
-export default withLinear(async ({ id }: Input) => serializeAgentSkill(await client().agentSkill(id)));
+interface Input {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
+  /** Agent skill ID */ id: string;
+}
+const execute = withLinear()(async ({ id }: Input, session) =>
+  serializeAgentSkill(await session.linearClient.agentSkill(id)),
+);
+
+export default function getAgentSkill(input: Input) {
+  return execute(input);
+}

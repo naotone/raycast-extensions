@@ -1,8 +1,10 @@
-import { client, collectFiltered, CursorPageInput, resolveTeam } from "./linearUtils";
+import { collectFiltered, CursorPageInput, resolveTeam } from "./linearUtils";
 import { mapPage, serializeCycle } from "./serializers";
 import { withLinear } from "./withLinear";
 
 interface Input extends CursorPageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Team name, key, or ID. Omit to list cycles across all teams. */ team?: string;
@@ -10,10 +12,10 @@ interface Input extends CursorPageInput {
 }
 
 /** Lists cycles for one team, or across the workspace when no team is given. Each cycle carries its `teamId`, so unscoped results stay attributable. */
-export default withLinear(async (input: Input) => {
-  const team = input.team ? await resolveTeam(input.team) : undefined;
+const execute = withLinear({ references: { team: "teams" } })(async (input: Input, session) => {
+  const team = input.team ? await resolveTeam(session, input.team) : undefined;
   const page = await collectFiltered(
-    ({ first, after }) => (team ? team.cycles({ first, after }) : client().cycles({ first, after })),
+    ({ first, after }) => (team ? team.cycles({ first, after }) : session.linearClient.cycles({ first, after })),
     (cycle) =>
       !input.type ||
       (input.type === "current" && cycle.isActive) ||
@@ -23,3 +25,7 @@ export default withLinear(async (input: Input) => {
   );
   return mapPage(page, serializeCycle);
 });
+
+export default function listCycles(input: Input) {
+  return execute(input);
+}

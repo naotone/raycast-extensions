@@ -1,79 +1,99 @@
 import { Action, ActionPanel, Detail } from "@raycast/api";
-import { withAccessToken } from "@raycast/utils";
-import React, { useEffect } from "react";
+import { usePromise } from "@raycast/utils";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { linear } from "../api/linearClient";
+import { getErrorMessage } from "../helpers/errors";
 import { checkLinearApp } from "../helpers/isLinearInstalled";
+import { launchWorkspaceManager, refreshNotificationMenu } from "../workspaces/actions";
+import { openWorkspace, workspaces } from "../workspaces/connection";
+import { WorkspaceError, workspaceRef, type WorkspaceRef } from "../workspaces/workspaceStore";
 
-/**
- * Makes sure that we have a authenticated linear client available in the children
- */
-function View({ children }: { children: React.ReactNode }) {
+import { WorkspaceProvider } from "./WorkspaceContext";
+import { WorkspaceKeyForm, WorkspaceList } from "./WorkspaceManager";
+
+function PickWorkspace({ forDraft, onPick }: { forDraft: boolean; onPick: (ref: WorkspaceRef) => void }) {
+  const { data, isLoading, revalidate } = usePromise(workspaces.snapshot);
+  return (
+    <WorkspaceList
+      snapshot={data}
+      isLoading={isLoading}
+      title={forDraft ? "Choose a Workspace for This Draft" : "Select a Linear Workspace"}
+      onChange={() => {
+        void revalidate();
+      }}
+      onPick={async (workspace) => {
+        if (!forDraft) {
+          await workspaces.select(workspace);
+          await refreshNotificationMenu();
+        }
+        onPick(workspaceRef(workspace));
+      }}
+    />
+  );
+}
+
+export default function View({
+  children,
+  workspace,
+  chooseForDraft = false,
+}: {
+  children: ReactNode;
+  workspace?: WorkspaceRef;
+  chooseForDraft?: boolean;
+}) {
+  const [chosen, setChosen] = useState(workspace);
+  const pinned = useRef(workspace);
+  const awaitingChoice = chooseForDraft && !chosen;
+  const { data, error, isLoading, revalidate } = usePromise(
+    async (ref: WorkspaceRef | undefined) => openWorkspace({ ref: ref ?? pinned.current }),
+    [chosen],
+    {
+      execute: !awaitingChoice,
+      onError: () => {},
+      onData: ({ workspace }) => {
+        pinned.current = workspaceRef(workspace);
+      },
+    },
+  );
   useEffect(() => {
-    checkLinearApp();
+    void checkLinearApp();
   }, []);
 
-  return children;
-}
-
-interface AuthErrorBoundaryState {
-  error: Error | null;
-}
-
-/**
- * Catches OAuth errors (e.g. invalid_grant) and shows a recoverable
- * "Sign In" screen instead of Raycast's generic "Something went wrong" overlay.
- */
-class AuthErrorBoundary extends React.Component<{ children: React.ReactNode }, AuthErrorBoundaryState> {
-  constructor(props: { children: React.ReactNode }) {
-    super(props);
-    this.state = { error: null };
+  if (awaitingChoice || (error instanceof WorkspaceError && error.kind === "selection")) {
+    return <PickWorkspace forDraft={awaitingChoice} onPick={setChosen} />;
   }
-
-  static getDerivedStateFromError(error: Error): AuthErrorBoundaryState {
-    return { error };
+  if (error instanceof WorkspaceError && error.kind === "setup") {
+    return <WorkspaceKeyForm onSaved={(workspace) => setChosen(workspaceRef(workspace))} />;
   }
-
-  render() {
-    const { error } = this.state;
-
-    if (!error) return this.props.children;
-
-    const isAuthError =
-      error.message.includes("invalid_grant") ||
-      error.message.includes("Error while fetching tokens") ||
-      error.message.includes("Could not initialize OAuth");
-
-    // Re-throwing inside render() delegates to the next parent error boundary (Raycast's
-    // top-level handler). This is intentional: we only want to intercept known auth errors
-    // and let everything else surface normally.
-    if (!isAuthError) throw error;
-
+  if (error) {
     return (
       <Detail
-        markdown={`# Sign In Failed\n\nFailed to authenticate with Linear:\n\`\`\`\n${error.message}\n\`\`\`\n\nThis can happen when the network is unreliable or the authorization code has expired. Please try signing in again.`}
+        navigationTitle="Linear Workspace"
+        markdown={getErrorMessage(error)}
         actions={
           <ActionPanel>
+            <Action title="Retry Workspace" onAction={() => revalidate()} />
             <Action
-              title="Sign in Again"
-              onAction={async () => {
-                await linear.client.removeTokens();
-                this.setState({ error: null });
-              }}
+              title={
+                error instanceof WorkspaceError && error.kind === "authentication"
+                  ? "Update API Key"
+                  : "Manage Linear Workspaces"
+              }
+              onAction={() =>
+                launchWorkspaceManager(
+                  error instanceof WorkspaceError && error.kind === "authentication" ? error.workspace : undefined,
+                )
+              }
             />
           </ActionPanel>
         }
       />
     );
   }
-}
-
-const AuthenticatedView = withAccessToken(linear)(View);
-
-export default function ViewWithErrorBoundary({ children }: { children: React.ReactNode }) {
+  if (!data || isLoading) return <Detail isLoading navigationTitle="Connecting to Linear" />;
   return (
-    <AuthErrorBoundary>
-      <AuthenticatedView>{children}</AuthenticatedView>
-    </AuthErrorBoundary>
+    <WorkspaceProvider key={data.workspace.credentialVersion} session={data}>
+      {children}
+    </WorkspaceProvider>
   );
 }

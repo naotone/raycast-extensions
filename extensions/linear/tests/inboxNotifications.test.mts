@@ -18,9 +18,12 @@ function loadModule<T>(path: string, imports: Record<string, unknown>): T {
 
 type InboxAPI = typeof import("../src/api/inboxNotifications.ts");
 function inboxAPI(rawRequest: (query: string, variables: Record<string, unknown>) => Promise<unknown>) {
-  return loadModule<InboxAPI>("../src/api/inboxNotifications.ts", {
-    "./linearClient": { getLinearClient: () => ({ graphQLClient: { rawRequest } }) },
-  });
+  const api = loadModule<InboxAPI>("../src/api/inboxNotifications.ts", {});
+  const clients = { graphQLClient: { rawRequest } } as Parameters<InboxAPI["getInboxNotifications"]>[0];
+  return {
+    getInboxNotifications: () => api.getInboxNotifications(clients),
+    markInboxNotificationAsRead: (id: string) => api.markInboxNotificationAsRead(clients, id),
+  };
 }
 
 function page(ids: string[], hasNextPage = false, endCursor: string | null = null) {
@@ -105,10 +108,10 @@ test("uses native unread groups and passes the query mode to the cache", async (
   const { default: useNotifications } = loadModule<typeof import("../src/hooks/useNotifications.ts")>(
     "../src/hooks/useNotifications.ts",
     {
-      "@raycast/utils": {
-        useCachedPromise: (fn: (grouped: boolean) => Promise<unknown>, args: boolean[]) => {
+      "./useWorkspacePromise": {
+        useWorkspacePromise: (_name: string, fn: (client: unknown, grouped: boolean) => Promise<unknown>, args: boolean[]) => {
           cacheArgs.push(args);
-          pending.push(fn(args[0]));
+          pending.push(fn({}, args[0]));
           return { data: { notifications: args[0] ? [representative] : [legacy] } };
         },
       },

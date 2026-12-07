@@ -1,4 +1,6 @@
-import { client, resolveRelease, resolveReleasePipeline } from "./linearUtils";
+import type { WorkspaceSession } from "../workspaces/connection";
+
+import { resolveRelease, resolveReleasePipeline } from "./linearUtils";
 import { serializeRelease } from "./serializers";
 import { withLinear } from "./withLinear";
 
@@ -10,7 +12,11 @@ function nullable(value?: string): string | null | undefined {
   return value === "null" ? null : value;
 }
 
-type Input = {
+interface Input {
+  /** Linear organization ID from list-workspaces. Required when multiple workspaces are connected. */
+  workspaceId?: string;
+  /** Connection ID from list-workspaces, search-workspaces, or the resource. */
+  workspaceConnectionId?: string;
   id?: string;
   name?: string;
   description?: string;
@@ -27,10 +33,10 @@ type Input = {
   /** Completed timestamp, or the literal string "null" to remove it. */
   completedAt?: string;
   commitSha?: string;
-};
-async function resolveStage(pipelineId: string, query?: string) {
+}
+async function resolveStage(session: WorkspaceSession, pipelineId: string, query?: string) {
   if (!query) return undefined;
-  const stages = (await (await client().releasePipeline(pipelineId)).stages({ first: 250 })).nodes;
+  const stages = (await (await session.linearClient.releasePipeline(pipelineId)).stages({ first: 250 })).nodes;
   const normalized = query.toLowerCase();
   const stage = stages.find(
     (item) => item.id === query || item.name.toLowerCase() === normalized || item.type === normalized,
@@ -38,11 +44,14 @@ async function resolveStage(pipelineId: string, query?: string) {
   if (!stage) throw new Error(`No release stage found for "${query}".`);
   return stage.id;
 }
-export default withLinear(async (input: Input) => {
+const execute = withLinear({ write: true, references: { id: "releases", pipeline: "release-pipelines" } })(async (
+  input: Input,
+  session,
+) => {
   if (input.id) {
-    const release = await resolveRelease(input.id);
+    const release = await resolveRelease(session, input.id);
     if (input.pipeline) {
-      const pipeline = await resolveReleasePipeline(input.pipeline);
+      const pipeline = await resolveReleasePipeline(session, input.pipeline);
       if (pipeline.id !== release.pipelineId)
         throw new Error("Changing a release pipeline is not supported by Linear.");
     }
@@ -51,7 +60,7 @@ export default withLinear(async (input: Input) => {
       name: input.name,
       description: input.description,
       version: input.version,
-      stageId: await resolveStage(release.pipelineId, input.stage),
+      stageId: await resolveStage(session, release.pipelineId, input.stage),
       startDate: nullable(input.startDate),
       targetDate: nullable(input.targetDate),
       startedAt: date(input.startedAt),
@@ -63,13 +72,13 @@ export default withLinear(async (input: Input) => {
     return serializeRelease(updated);
   }
   if (!input.name || !input.pipeline) throw new Error("name and pipeline are required when creating a release.");
-  const pipeline = await resolveReleasePipeline(input.pipeline);
-  const result = await client().createRelease({
+  const pipeline = await resolveReleasePipeline(session, input.pipeline);
+  const result = await session.linearClient.createRelease({
     name: input.name,
     pipelineId: pipeline.id,
     description: input.description,
     version: input.version,
-    stageId: await resolveStage(pipeline.id, input.stage),
+    stageId: await resolveStage(session, pipeline.id, input.stage),
     startDate: nullable(input.startDate),
     targetDate: nullable(input.targetDate),
     createdAt: date(input.createdAt),
@@ -81,3 +90,7 @@ export default withLinear(async (input: Input) => {
   if (!created) throw new Error("Failed to create release.");
   return serializeRelease(created);
 });
+
+export default function saveRelease(input: Input) {
+  return execute(input);
+}

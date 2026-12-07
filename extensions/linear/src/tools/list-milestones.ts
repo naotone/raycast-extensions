@@ -1,8 +1,10 @@
-import { client, collect, CursorPageInput, resolveProject } from "./linearUtils";
+import { collect, CursorPageInput, resolveProject } from "./linearUtils";
 import { mapPage, serializeMilestone } from "./serializers";
 import { withLinear } from "./withLinear";
 
 interface Input extends CursorPageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Project name, ID, or slug. Omit to list milestones of all projects; each milestone carries its `projectId`. */
@@ -10,12 +12,16 @@ interface Input extends CursorPageInput {
 }
 
 /** Lists project milestones for one project, or across the workspace when no project is given. */
-export default withLinear(async (input: Input) => {
-  const project = input.project ? await resolveProject(input.project) : undefined;
+const execute = withLinear({ references: { project: "projects" } })(async (input: Input, session) => {
+  const project = input.project ? await resolveProject(session, input.project) : undefined;
   const page = await collect(
     ({ first, after }) =>
-      project ? project.projectMilestones({ first, after }) : client().projectMilestones({ first, after }),
+      project ? project.projectMilestones({ first, after }) : session.linearClient.projectMilestones({ first, after }),
     input,
   );
   return mapPage(page, serializeMilestone);
 });
+
+export default function listMilestones(input: Input) {
+  return execute(input);
+}

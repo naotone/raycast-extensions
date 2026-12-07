@@ -3,7 +3,6 @@ import { LinearClient, PaginationOrderBy } from "@linear/sdk";
 import { resolveWorkflowState } from "./issueUtils";
 import {
   afterDate,
-  client,
   collect,
   isUuid,
   PageInput,
@@ -21,6 +20,8 @@ import { withLinear } from "./withLinear";
 type IssueFilter = NonNullable<Parameters<LinearClient["issues"]>[0]>["filter"];
 
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
@@ -43,17 +44,28 @@ interface Input extends PageInput {
   includeArchived?: boolean;
 }
 
-export default withLinear(async (input: Input) => {
-  const team = input.team ? await resolveTeam(input.team) : undefined;
-  const state = input.state && team ? await resolveWorkflowState(input.state, team.id) : undefined;
-  const cycle = input.cycle ? await resolveCycle(input.cycle, team?.id) : undefined;
-  const label = input.label ? await resolveIssueLabel(input.label) : undefined;
+const execute = withLinear({
+  references: {
+    team: "teams",
+    cycle: "cycles",
+    label: "labels",
+    assignee: "users",
+    delegate: "users",
+    project: "projects",
+    release: "releases",
+    parentId: "issues",
+  },
+})(async (input: Input, session) => {
+  const team = input.team ? await resolveTeam(session, input.team) : undefined;
+  const state = input.state && team ? await resolveWorkflowState(session, input.state, team.id) : undefined;
+  const cycle = input.cycle ? await resolveCycle(session, input.cycle, team?.id) : undefined;
+  const label = input.label ? await resolveIssueLabel(session, input.label) : undefined;
   const assignee =
-    input.assignee && input.assignee.toLowerCase() !== "null" ? await resolveUser(input.assignee) : undefined;
-  const delegate = input.delegate ? await resolveUser(input.delegate) : undefined;
-  const project = input.project ? await resolveProject(input.project) : undefined;
-  const release = input.release ? await resolveRelease(input.release) : undefined;
-  const parent = input.parentId ? await resolveIssue(input.parentId) : undefined;
+    input.assignee && input.assignee.toLowerCase() !== "null" ? await resolveUser(session, input.assignee) : undefined;
+  const delegate = input.delegate ? await resolveUser(session, input.delegate) : undefined;
+  const project = input.project ? await resolveProject(session, input.project) : undefined;
+  const release = input.release ? await resolveRelease(session, input.release) : undefined;
+  const parent = input.parentId ? await resolveIssue(session, input.parentId) : undefined;
   const createdAfter = afterDate(input.createdAt);
   const updatedAfter = afterDate(input.updatedAt);
   const filter: IssueFilter = {
@@ -76,7 +88,7 @@ export default withLinear(async (input: Input) => {
   };
   const result = await collect(
     ({ first, after }) =>
-      client().issues({
+      session.linearClient.issues({
         first,
         after,
         filter,
@@ -87,6 +99,10 @@ export default withLinear(async (input: Input) => {
   );
   return { ...result, nodes: await Promise.all(result.nodes.map((issue) => serializeIssue(issue, input.fields))) };
 });
+
+export default function listIssues(input: Input) {
+  return execute(input);
+}
 
 /**
  * Matches a status by ID, name, or type across all teams.

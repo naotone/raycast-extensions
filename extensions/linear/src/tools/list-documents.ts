@@ -2,7 +2,6 @@ import { LinearClient, PaginationOrderBy } from "@linear/sdk";
 
 import {
   afterDate,
-  client,
   collect,
   PageInput,
   resolveInitiative,
@@ -39,6 +38,8 @@ type Field =
   | "team"
   | "issue";
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
@@ -54,11 +55,13 @@ interface Input extends PageInput {
 }
 const defaultFields = ["id", "title", "url", "createdAt", "updatedAt", "archivedAt"] as const;
 
-export default withLinear(async (input: Input) => {
-  const project = input.projectId ? await resolveProject(input.projectId) : undefined;
-  const initiative = input.initiativeId ? await resolveInitiative(input.initiativeId) : undefined;
-  const team = input.teamId ? await resolveTeam(input.teamId) : undefined;
-  const creator = input.creatorId ? await resolveUser(input.creatorId) : undefined;
+const execute = withLinear({
+  references: { projectId: "projects", initiativeId: "initiatives", teamId: "teams", creatorId: "users" },
+})(async (input: Input, session) => {
+  const project = input.projectId ? await resolveProject(session, input.projectId) : undefined;
+  const initiative = input.initiativeId ? await resolveInitiative(session, input.initiativeId) : undefined;
+  const team = input.teamId ? await resolveTeam(session, input.teamId) : undefined;
+  const creator = input.creatorId ? await resolveUser(session, input.creatorId) : undefined;
   const createdAfter = afterDate(input.createdAt);
   const updatedAfter = afterDate(input.updatedAt);
   const filter: DocumentFilter = {
@@ -72,7 +75,7 @@ export default withLinear(async (input: Input) => {
   };
   const result = await collect(
     ({ first, after }) =>
-      client().documents({
+      session.linearClient.documents({
         first,
         after,
         filter,
@@ -101,3 +104,7 @@ export default withLinear(async (input: Input) => {
   );
   return { ...result, nodes };
 });
+
+export default function listDocuments(input: Input) {
+  return execute(input);
+}

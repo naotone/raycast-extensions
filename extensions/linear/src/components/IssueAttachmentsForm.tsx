@@ -6,6 +6,8 @@ import { IssueResult } from "../api/getIssues";
 import { getErrorMessage } from "../helpers/errors";
 import { getLinksFromNewLines } from "../helpers/links";
 
+import { useWorkspace } from "./WorkspaceContext";
+
 type IssueAttachmentValues = {
   attachments: string[];
   links: string;
@@ -16,6 +18,7 @@ type IssueAttachmentsFormProps = {
 };
 
 export function IssueAttachmentsForm({ issue: { id: issueId, title, identifier } }: IssueAttachmentsFormProps) {
+  const session = useWorkspace();
   const { pop } = useNavigation();
   const { reset, itemProps, handleSubmit } = useForm<IssueAttachmentValues>({
     onSubmit: async (values) => {
@@ -33,7 +36,7 @@ export function IssueAttachmentsForm({ issue: { id: issueId, title, identifier }
         try {
           await Promise.all(
             links.map((link) =>
-              attachLinkUrl({
+              attachLinkUrl(session, {
                 issueId,
                 url: link,
               }),
@@ -56,7 +59,7 @@ export function IssueAttachmentsForm({ issue: { id: issueId, title, identifier }
           toast.title = `Uploading ${attachmentWord}…`;
           await Promise.all(
             values.attachments.map((attachment) =>
-              createAttachment({
+              createAttachment(session, {
                 issueId,
                 url: attachment,
               }),

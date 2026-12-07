@@ -1,10 +1,10 @@
-import { useCachedPromise } from "@raycast/utils";
-
 import { getDocumentContent } from "../api/getDocumentContent";
 import { DocumentEntity, getDocuments } from "../api/getDocuments";
 
+import { useWorkspacePromise } from "./useWorkspacePromise";
+
 export function useDocuments(query: string = "", entity: DocumentEntity = { projectId: "" }) {
-  const { data, error, isLoading, mutate } = useCachedPromise(getDocuments, [query, entity], {
+  const { data, error, isLoading, mutate } = useWorkspacePromise("getDocuments", getDocuments, [query, entity], {
     failureToastOptions: { title: "Failed to load documents" },
     keepPreviousData: true,
   });
@@ -19,9 +19,14 @@ export function useDocuments(query: string = "", entity: DocumentEntity = { proj
 }
 
 export function useDocumentContent(documentId: string) {
-  const { data, error, isLoading, mutate } = useCachedPromise(getDocumentContent, [documentId], {
-    failureToastOptions: { title: "Failed to load document content" },
-  });
+  const { data, error, isLoading, mutate } = useWorkspacePromise(
+    "getDocumentContent",
+    getDocumentContent,
+    [documentId],
+    {
+      failureToastOptions: { title: "Failed to load document content" },
+    },
+  );
 
   return {
     doc: data,

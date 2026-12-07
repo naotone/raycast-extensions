@@ -3,7 +3,6 @@ import { format } from "date-fns";
 import removeMarkdown from "remove-markdown";
 
 import { IssueResult } from "../api/getIssues";
-import { getLinearClient } from "../api/linearClient";
 import { getErrorMessage } from "../helpers/errors";
 import { getUserIcon } from "../helpers/users";
 import useIssueComments from "../hooks/useIssueComments";
@@ -11,13 +10,15 @@ import useMe from "../hooks/useMe";
 
 import IssueCommentForm from "./IssueCommentForm";
 import OpenInLinear from "./OpenInLinear";
+import { useWorkspace, WorkspacePush } from "./WorkspaceContext";
 
 type IssueCommentsProps = {
   issue: IssueResult;
 };
 
 export default function IssueComments({ issue }: IssueCommentsProps) {
-  const { linearClient } = getLinearClient();
+  const session = useWorkspace();
+  const { linearClient } = session;
 
   const { me, isLoadingMe } = useMe();
   const { comments, isLoadingComments, mutateComments } = useIssueComments(issue.id);
@@ -65,7 +66,7 @@ export default function IssueComments({ issue }: IssueCommentsProps) {
         description="This issue doesn't have any comments."
         actions={
           <ActionPanel>
-            <Action.Push
+            <WorkspacePush
               title="Add Comment"
               icon={Icon.Plus}
               target={<IssueCommentForm issue={issue} mutateComments={mutateComments} />}
@@ -96,7 +97,7 @@ export default function IssueComments({ issue }: IssueCommentsProps) {
 
                 {me?.id === comment.user.id ? (
                   <ActionPanel.Section>
-                    <Action.Push
+                    <WorkspacePush
                       title="Edit Comment"
                       icon={Icon.Pencil}
                       shortcut={Keyboard.Shortcut.Common.Edit}
@@ -114,7 +115,7 @@ export default function IssueComments({ issue }: IssueCommentsProps) {
                 ) : null}
 
                 <ActionPanel.Section>
-                  <Action.Push
+                  <WorkspacePush
                     title="Add Comment"
                     icon={Icon.Plus}
                     shortcut={{

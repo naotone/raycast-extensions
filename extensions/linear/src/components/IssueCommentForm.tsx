@@ -3,8 +3,9 @@ import { MutatePromise } from "@raycast/utils";
 import { useState } from "react";
 
 import { CommentResult, IssueResult } from "../api/getIssues";
-import { getLinearClient } from "../api/linearClient";
 import { getErrorMessage } from "../helpers/errors";
+
+import { useWorkspace } from "./WorkspaceContext";
 
 type IssueCommentFormProps = {
   issue: IssueResult;
@@ -13,7 +14,8 @@ type IssueCommentFormProps = {
 };
 
 export default function IssueCommentForm({ comment, issue, mutateComments }: IssueCommentFormProps) {
-  const { linearClient } = getLinearClient();
+  const session = useWorkspace();
+  const { linearClient } = session;
   const { pop } = useNavigation();
 
   const [content, setContent] = useState(comment ? comment.body : "");

@@ -1,5 +1,5 @@
 import { IssuePriorityValue, User } from "@linear/sdk";
-import { List, Action, Icon, ActionPanel, getPreferenceValues } from "@raycast/api";
+import { List, Icon, ActionPanel, getPreferenceValues } from "@raycast/api";
 import { MutatePromise } from "@raycast/utils";
 import { format } from "date-fns";
 
@@ -11,10 +11,12 @@ import { priorityIcons } from "../helpers/priorities";
 import { getProjectIcon } from "../helpers/projects";
 import { getStatusIcon } from "../helpers/states";
 import { getUserIcon } from "../helpers/users";
+import { issueRowIdentity } from "../workspaces/issueBranding";
 
 import IssueActions from "./IssueActions";
 import IssueDetail from "./IssueDetail";
 import OpenInLinear from "./OpenInLinear";
+import { SwitchWorkspaceAction, useWorkspace, WorkspacePush } from "./WorkspaceContext";
 
 type IssueListItemProps = {
   issue: IssueResult;
@@ -25,8 +27,9 @@ type IssueListItemProps = {
 };
 
 export default function IssueListItem({ issue, mutateList, mutateSubIssues, priorities, me }: IssueListItemProps) {
+  const { workspace } = useWorkspace();
   const { primaryAction } = getPreferenceValues<Preferences>();
-  const keywords = [issue.identifier, issue.state.name, issue.priorityLabel];
+  const keywords = [issue.identifier, issue.state.name, issue.priorityLabel, workspace.name];
 
   if (issue.assignee) {
     keywords.push(issue.assignee.email, issue.assignee.displayName);
@@ -88,7 +91,7 @@ export default function IssueListItem({ issue, mutateList, mutateSubIssues, prio
 
   return (
     <List.Item
-      key={issue.id}
+      id={issueRowIdentity(workspace, issue.id)}
       title={issue.title}
       icon={{ value: { source: priorityIcons[issue.priority] }, tooltip: `Priority: ${issue.priorityLabel}` }}
       subtitle={issue.identifier}
@@ -98,7 +101,7 @@ export default function IssueListItem({ issue, mutateList, mutateSubIssues, prio
         <ActionPanel title={issue.identifier}>
           {openInLinearFirst ? <OpenInLinear title="Open Issue" url={issue.url} /> : null}
 
-          <Action.Push
+          <WorkspacePush
             title="Show Details"
             icon={Icon.Sidebar}
             target={<IssueDetail issue={issue} mutateList={mutateList} priorities={priorities} me={me} />}
@@ -112,6 +115,7 @@ export default function IssueListItem({ issue, mutateList, mutateSubIssues, prio
             me={me}
             hideOpenInLinear={openInLinearFirst}
           />
+          <SwitchWorkspaceAction />
         </ActionPanel>
       }
     />

@@ -1,20 +1,22 @@
 import { PaginationOrderBy } from "@linear/sdk";
 
-import { client, collectFiltered, PageInput } from "./linearUtils";
+import { collectFiltered, PageInput } from "./linearUtils";
 import { mapPage, serializeLabel } from "./serializers";
 import { withLinear } from "./withLinear";
 
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
   name?: string;
 }
-export default withLinear(async (input: Input) => {
+const execute = withLinear()(async (input: Input, session) => {
   const name = input.name?.toLowerCase();
   const page = await collectFiltered(
     ({ first, after }) =>
-      client().projectLabels({
+      session.linearClient.projectLabels({
         first,
         after,
         orderBy: input.orderBy === "createdAt" ? PaginationOrderBy.CreatedAt : PaginationOrderBy.UpdatedAt,
@@ -24,3 +26,7 @@ export default withLinear(async (input: Input) => {
   );
   return mapPage(page, serializeLabel);
 });
+
+export default function listProjectLabels(input: Input) {
+  return execute(input);
+}

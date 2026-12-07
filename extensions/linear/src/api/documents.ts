@@ -1,7 +1,7 @@
-import { getLinearClient } from "./linearClient";
+import type { LinearClients } from "./linearClient";
 
-export async function deleteDocument(documentId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function deleteDocument(clients: LinearClients, documentId: string) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<{ documentDelete: { success: boolean } }, Record<string, unknown>>(
     `
@@ -21,8 +21,8 @@ export type DocUpdatePayload = Partial<{
   initiativeId: string;
 }>;
 
-export async function updateDocument(documentId: string, payload: DocUpdatePayload) {
-  const { graphQLClient } = getLinearClient();
+export async function updateDocument(clients: LinearClients, documentId: string, payload: DocUpdatePayload) {
+  const { graphQLClient } = clients;
 
   let docUpdateInput = `projectId: ${payload.projectId ? `"${payload.projectId}"` : null}`;
   docUpdateInput += `, initiativeId: ${payload.initiativeId ? `"${payload.initiativeId}"` : null}`;

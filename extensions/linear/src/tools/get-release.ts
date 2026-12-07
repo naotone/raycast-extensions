@@ -1,8 +1,17 @@
 import { resolveRelease } from "./linearUtils";
 import { serializeRelease } from "./serializers";
 import { withLinear } from "./withLinear";
-type Input = { id: string; includeReleaseNotes?: boolean };
-export default withLinear(async ({ id, includeReleaseNotes }: Input) => {
-  const release = await resolveRelease(id);
+interface Input {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
+  id: string;
+  includeReleaseNotes?: boolean;
+}
+const execute = withLinear({ references: { id: "releases" } })(async ({ id, includeReleaseNotes }: Input, session) => {
+  const release = await resolveRelease(session, id);
   return serializeRelease(release, { releaseNotes: includeReleaseNotes });
 });
+
+export default function getRelease(input: Input) {
+  return execute(input);
+}

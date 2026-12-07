@@ -7,7 +7,6 @@ import {
   Icon,
   Toast,
   getPreferenceValues,
-  useNavigation,
   showToast,
   Keyboard,
 } from "@raycast/api";
@@ -17,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import { attachLinkUrl, createAttachment } from "../api/attachments";
 import { createIssue, CreateIssuePayload } from "../api/createIssue";
 import { getLastCreatedIssues, IssueResult } from "../api/getIssues";
+import type { TeamResult } from "../api/getTeams";
 import { getCycleOptions } from "../helpers/cycles";
 import { getErrorMessage } from "../helpers/errors";
 import { getEstimateScale } from "../helpers/estimates";
@@ -37,21 +37,28 @@ import useProjects from "../hooks/useProjects";
 import useStates from "../hooks/useStates";
 import useTeams from "../hooks/useTeams";
 import useUsers from "../hooks/useUsers";
+import { useWorkspaceSetting } from "../hooks/useWorkspaceSetting";
+import { workspaceErrorAction } from "../workspaces/actions";
+import { workspaceDraftKey } from "../workspaces/drafts";
 
 import IssueDetail from "./IssueDetail";
+import { SwitchWorkspaceAction, useWorkspace, useWorkspaceNavigation } from "./WorkspaceContext";
 
 type CreateIssueFormProps = {
   assigneeId?: string;
   cycleId?: string;
   teamId?: string;
+  initialTeam?: TeamResult;
   projectId?: string;
   milestoneId?: string;
   parentId?: string;
   priorities: IssuePriorityValue[] | undefined;
   me: User | undefined;
   isLoading?: boolean;
-  draftValues?: CreateIssueValues;
+  draftValues?: Partial<CreateIssueValues>;
   enableDrafts?: boolean;
+  resumeDraft?: boolean;
+  chooseForDraft?: boolean;
 };
 
 export type CreateIssueValues = {
@@ -72,6 +79,10 @@ export type CreateIssueValues = {
   attachments: string[];
   links: string;
 };
+
+type IssueDefaults = Partial<
+  Pick<CreateIssueValues, "teamId" | "stateId" | "priority" | "assigneeId" | "cycleId" | "projectId" | "milestoneId">
+>;
 
 function getCopyToastAction(copyToastAction: Preferences.CreateIssue["copyToastAction"], issue: IssueResult) {
   if (copyToastAction === "url") {
@@ -105,28 +116,41 @@ function getCopyToastAction(copyToastAction: Preferences.CreateIssue["copyToastA
 }
 
 export default function CreateIssueForm(props: CreateIssueFormProps) {
-  const { push } = useNavigation();
+  const session = useWorkspace();
+  const { push } = useWorkspaceNavigation();
   const { autofocusField, copyToastAction } = getPreferenceValues<Preferences.CreateIssue>();
+  const [workspaceDefaults, saveDefaults] = useWorkspaceSetting<IssueDefaults>("create-issue-defaults", {});
+  const [savedDraft, saveDraft] = useWorkspaceSetting<CreateIssueValues | null>(workspaceDraftKey("issue"), null);
+  const draft = props.draftValues ?? (props.enableDrafts && props.resumeDraft !== false ? savedDraft : undefined);
+  const ownsDraft = useRef(props.resumeDraft !== false);
+  const defaults = props.chooseForDraft ? {} : workspaceDefaults;
 
   const [teamQuery, setTeamQuery] = useState<string>("");
-  const { teams, org, supportsTeamTypeahead, isLoadingTeams } = useTeams(teamQuery);
+  const { teams: foundTeams, org, supportsTeamTypeahead, isLoadingTeams } = useTeams(teamQuery);
+  const initialTeam = props.initialTeam;
+  const teams =
+    initialTeam && !foundTeams?.some(({ id }) => id === initialTeam.id)
+      ? [initialTeam, ...(foundTeams ?? [])]
+      : foundTeams;
   const hasMoreThanOneTeam = teams && teams.length > 1;
+  const showTeamPicker = props.chooseForDraft || supportsTeamTypeahead || hasMoreThanOneTeam;
 
   const [userQuery, setUserQuery] = useState<string>("");
   const { users, supportsUserTypeahead, isLoadingUsers } = useUsers(userQuery);
 
   const { handleSubmit, itemProps, values, setValue, focus, reset, setValidationError } = useForm<CreateIssueValues>({
     async onSubmit(values) {
-      const toast = await showToast({ style: Toast.Style.Animated, title: "Creating issue" });
-
-      const teamId = hasMoreThanOneTeam ? values.teamId : teams?.[0]?.id;
+      const teamId = values.teamId;
 
       if (!teamId) {
-        // that should never happen
         setValidationError("teamId", "The team is required.");
         return false;
       }
 
+      const toast = await showToast({
+        style: Toast.Style.Animated,
+        title: `Creating issue in ${session.workspace.name}`,
+      });
       try {
         const payload: CreateIssuePayload = {
           teamId,
@@ -144,9 +168,19 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
           priority: parseInt(values.priority),
         };
 
-        const { success, issue } = await createIssue(payload);
+        const { success, issue } = await createIssue(session, payload);
 
         if (success && issue) {
+          saveDefaults({
+            teamId,
+            stateId: values.stateId,
+            priority: values.priority,
+            assigneeId: values.assigneeId,
+            cycleId: values.cycleId,
+            projectId: values.projectId,
+            milestoneId: values.milestoneId,
+          });
+          if (props.enableDrafts) saveDraft(null);
           toast.style = Toast.Style.Success;
           toast.title = `Created Issue • ${issue?.identifier}`;
 
@@ -189,7 +223,7 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
               toast.message = `Attaching ${linkWord}…`;
               await Promise.all(
                 links.map((link) =>
-                  attachLinkUrl({
+                  attachLinkUrl(session, {
                     issueId: issue.id,
                     url: link,
                   }),
@@ -210,7 +244,7 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
               toast.message = `Uploading ${attachmentWord}…`;
               await Promise.all(
                 values.attachments.map((attachment) =>
-                  createAttachment({
+                  createAttachment(session, {
                     issueId: issue.id,
                     url: attachment,
                   }),
@@ -228,32 +262,40 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
         toast.style = Toast.Style.Failure;
         toast.title = "Failed to create issue";
         toast.message = getErrorMessage(error);
+        toast.primaryAction = workspaceErrorAction(error);
       }
 
       setValue("teamId", teamId);
     },
     validation: {
-      teamId: hasMoreThanOneTeam ? FormValidation.Required : undefined,
+      teamId: FormValidation.Required,
       title: FormValidation.Required,
       stateId: FormValidation.Required,
       priority: FormValidation.Required,
     },
     initialValues: {
-      templateId: props.draftValues?.templateId || "",
-      teamId: props.draftValues?.teamId || props.teamId,
-      title: props.draftValues?.title,
-      description: props.draftValues?.description,
-      priority: props.draftValues?.priority,
-      stateId: props.draftValues?.stateId,
-      estimate: props.draftValues?.estimate,
-      assigneeId: props.draftValues?.assigneeId || props.assigneeId,
-      labelIds: props.draftValues?.labelIds || [],
-      dueDate: props.draftValues?.dueDate,
-      cycleId: props.draftValues?.cycleId || props.cycleId,
-      projectId: props.draftValues?.projectId || props.projectId,
-      milestoneId: props.draftValues?.milestoneId || props.milestoneId,
-      parentId: props.draftValues?.parentId || props.parentId,
-      links: props.draftValues?.links || "",
+      templateId: draft?.templateId ?? "",
+      teamId: draft?.teamId ?? props.teamId ?? defaults.teamId,
+      title: draft?.title,
+      description: draft?.description,
+      priority: draft?.priority ?? defaults.priority,
+      stateId: draft?.stateId ?? (props.teamId && props.teamId !== defaults.teamId ? undefined : defaults.stateId),
+      estimate: draft?.estimate,
+      assigneeId: draft?.assigneeId ?? props.assigneeId ?? defaults.assigneeId,
+      labelIds: draft?.labelIds ?? [],
+      dueDate: draft?.dueDate,
+      cycleId:
+        draft?.cycleId ??
+        props.cycleId ??
+        (props.teamId && props.teamId !== defaults.teamId ? undefined : defaults.cycleId),
+      projectId: draft?.projectId ?? props.projectId ?? defaults.projectId,
+      milestoneId:
+        draft?.milestoneId ??
+        props.milestoneId ??
+        (props.projectId && props.projectId !== defaults.projectId ? undefined : defaults.milestoneId),
+      parentId: draft?.parentId ?? props.parentId,
+      attachments: draft?.attachments ?? [],
+      links: draft?.links ?? "",
     },
   });
 
@@ -262,15 +304,24 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
   const { states } = useStates(values.teamId, { execute });
   const { labels } = useLabels(values.teamId, { execute });
   const { cycles } = useCycles(values.teamId, { execute });
-  const { issues } = useIssues(getLastCreatedIssues, [], { execute });
+  const { issues } = useIssues("getLastCreatedIssues", getLastCreatedIssues, [], { execute });
   const { projects } = useProjects(values.teamId, { execute });
   const { milestones } = useMilestones(values.projectId, { execute: !!values.projectId });
 
   useEffect(() => {
-    if (teams?.length === 1) {
+    if (!showTeamPicker && !values.teamId && teams?.length === 1) {
       setValue("teamId", teams[0].id);
     }
-  }, [teams]);
+  }, [teams, showTeamPicker, values.teamId]);
+
+  useEffect(() => {
+    if (props.enableDrafts) {
+      if (values.title || values.description || values.links || values.attachments?.length) {
+        ownsDraft.current = true;
+        saveDraft(values);
+      } else if (ownsDraft.current) saveDraft(null);
+    }
+  }, [values, props.enableDrafts, saveDraft]);
 
   const isMounted = useRef(false);
   useEffect(() => {
@@ -278,10 +329,10 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
       isMounted.current = true;
       return;
     }
-    applyTemplate("");
+    applyTemplate("", true);
   }, [values.teamId]);
 
-  function applyTemplate(templateId: string) {
+  function applyTemplate(templateId: string, preserveText = false) {
     setValue("templateId", templateId);
 
     const template = issueTemplates?.find((template) => template.id === templateId);
@@ -295,8 +346,10 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
       ? getCreateIssueValuesFromTemplate(template, propDefaults)
       : getEmptyTemplateFieldValues(propDefaults);
 
-    setValue("title", templateValues.title);
-    setValue("description", templateValues.description);
+    if (!preserveText) {
+      setValue("title", templateValues.title);
+      setValue("description", templateValues.description);
+    }
     setValue("stateId", templateValues.stateId);
     setValue("priority", templateValues.priority);
     setValue("assigneeId", templateValues.assigneeId);
@@ -331,10 +384,23 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
 
   return (
     <Form
-      enableDrafts={props.enableDrafts}
+      navigationTitle={`Create Issue • ${session.workspace.name}`}
       actions={
         <ActionPanel>
-          <Action.SubmitForm icon={Icon.Plus} onSubmit={handleSubmit} title="Create Issue" />
+          <Action.SubmitForm
+            icon={Icon.Plus}
+            onSubmit={(submitted: CreateIssueValues) =>
+              handleSubmit({
+                ...submitted,
+                teamId: showTeamPicker ? submitted.teamId : values.teamId,
+                parentId: submitted.parentId ?? props.parentId,
+                attachments: submitted.attachments ?? [],
+                links: submitted.links ?? "",
+              })
+            }
+            title="Create Issue"
+          />
+          <SwitchWorkspaceAction />
           <ActionPanel.Section>
             <Action
               title="Focus Title"
@@ -462,11 +528,10 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
       }
       isLoading={isLoadingTeams || isLoadingUsers || props.isLoading}
     >
-      {(supportsTeamTypeahead || hasMoreThanOneTeam) && (
+      {showTeamPicker && (
         <>
           <Form.Dropdown
             title="Team"
-            storeValue
             {...itemProps.teamId}
             {...(supportsTeamTypeahead && {
               onSearchTextChange: setTeamQuery,
@@ -514,7 +579,7 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
         {...itemProps.description}
       />
 
-      <Form.Dropdown title="Status" storeValue {...itemProps.stateId}>
+      <Form.Dropdown title="Status" {...itemProps.stateId}>
         {hasStates
           ? orderedStates.map((state) => {
               return (
@@ -524,7 +589,7 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
           : null}
       </Form.Dropdown>
 
-      <Form.Dropdown title="Priority" storeValue {...itemProps.priority}>
+      <Form.Dropdown title="Priority" {...itemProps.priority}>
         {hasPriorities
           ? props.priorities?.map(({ priority, label }) => {
               return (
@@ -541,7 +606,6 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
 
       <Form.Dropdown
         title="Assignee"
-        storeValue
         {...itemProps.assigneeId}
         {...(supportsUserTypeahead && { onSearchTextChange: setUserQuery, isLoading: isLoadingUsers, throttle: true })}
       >
@@ -586,7 +650,7 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
       {hasCycles || hasProjects || hasIssues ? <Form.Separator /> : null}
 
       {hasCycles ? (
-        <Form.Dropdown title="Cycle" storeValue {...itemProps.cycleId}>
+        <Form.Dropdown title="Cycle" {...itemProps.cycleId}>
           <Form.Dropdown.Item
             title="No Cycle"
             value=""
@@ -602,7 +666,7 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
       ) : null}
 
       {hasProjects ? (
-        <Form.Dropdown title="Project" storeValue {...itemProps.projectId}>
+        <Form.Dropdown title="Project" {...itemProps.projectId}>
           <Form.Dropdown.Item
             title="No Project"
             value=""
@@ -623,7 +687,7 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
       ) : null}
 
       {hasMilestones ? (
-        <Form.Dropdown title="Milestone" storeValue {...itemProps.milestoneId}>
+        <Form.Dropdown title="Milestone" {...itemProps.milestoneId}>
           <Form.Dropdown.Item title="No Milestone" value="" icon={{ source: "linear-icons/no-milestone.svg" }} />
 
           {milestones.map((milestone) => {

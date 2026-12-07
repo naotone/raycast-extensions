@@ -8,9 +8,16 @@ import {
   userRef,
 } from "./serializers";
 import { withLinear } from "./withLinear";
-type Input = { query: string; includeMilestones?: boolean; includeMembers?: boolean; includeResources?: boolean };
-export default withLinear(async (input: Input) => {
-  const project = await resolveProject(input.query);
+interface Input {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
+  query: string;
+  includeMilestones?: boolean;
+  includeMembers?: boolean;
+  includeResources?: boolean;
+}
+const execute = withLinear({ references: { query: "projects" } })(async (input: Input, session) => {
+  const project = await resolveProject(session, input.query);
   return {
     ...serializeProject(project),
     milestones: input.includeMilestones
@@ -28,3 +35,7 @@ export default withLinear(async (input: Input) => {
       : undefined,
   };
 });
+
+export default function getProject(input: Input) {
+  return execute(input);
+}

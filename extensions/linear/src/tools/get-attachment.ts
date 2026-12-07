@@ -1,6 +1,15 @@
-import { client } from "./linearUtils";
 import { serializeAttachment } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = { id: string };
-export default withLinear(async ({ id }: Input) => serializeAttachment(await client().attachment(id)));
+interface Input {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
+  id: string;
+}
+const execute = withLinear()(async ({ id }: Input, session) =>
+  serializeAttachment(await session.linearClient.attachment(id)),
+);
+
+export default function getAttachment(input: Input) {
+  return execute(input);
+}

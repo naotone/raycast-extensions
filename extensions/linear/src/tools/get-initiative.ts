@@ -2,10 +2,16 @@ import { resolveInitiative } from "./linearUtils";
 import { defaultInitiativeFields, InitiativeField, serializeInitiative } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = { query: string; includeProjects?: boolean; includeSubInitiatives?: boolean };
+interface Input {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
+  query: string;
+  includeProjects?: boolean;
+  includeSubInitiatives?: boolean;
+}
 
-export default withLinear(async (input: Input) => {
-  const initiative = await resolveInitiative(input.query);
+const execute = withLinear({ references: { query: "initiatives" } })(async (input: Input, session) => {
+  const initiative = await resolveInitiative(session, input.query);
   const fields: InitiativeField[] = [
     ...defaultInitiativeFields,
     ...(input.includeProjects ? (["projects"] as const) : []),
@@ -13,3 +19,7 @@ export default withLinear(async (input: Input) => {
   ];
   return serializeInitiative(initiative, fields);
 });
+
+export default function getInitiative(input: Input) {
+  return execute(input);
+}

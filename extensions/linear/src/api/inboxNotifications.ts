@@ -1,5 +1,5 @@
 import type { NotificationResult, OrganizationResult } from "./getNotifications";
-import { getLinearClient } from "./linearClient";
+import type { LinearClients } from "./linearClient";
 
 type InboxPage = {
   inboxNotifications: {
@@ -9,8 +9,8 @@ type InboxPage = {
   organization: OrganizationResult;
 };
 
-export async function getInboxNotifications() {
-  const { graphQLClient } = getLinearClient();
+export async function getInboxNotifications(clients: LinearClients) {
+  const { graphQLClient } = clients;
   const notifications: NotificationResult[] = [];
   let urlKey: string | undefined;
   let after: string | null = null;
@@ -53,8 +53,8 @@ export async function getInboxNotifications() {
   return { notifications, urlKey };
 }
 
-export async function markInboxNotificationAsRead(id: string) {
-  const { graphQLClient } = getLinearClient();
+export async function markInboxNotificationAsRead(clients: LinearClients, id: string) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { inboxNotificationUpdate: { success: boolean } },
     Record<string, unknown>

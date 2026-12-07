@@ -1,9 +1,13 @@
 import { issueInput, IssueUpdateInput, setIssueRelations, setIssueReleases } from "./issueUtils";
-import { applyPatch, client, ContentPatch, resolveIssue } from "./linearUtils";
+import { applyPatch, ContentPatch, resolveIssue } from "./linearUtils";
 import { serializeIssue } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = {
+interface Input {
+  /** Linear organization ID from list-workspaces. Required when multiple workspaces are connected. */
+  workspaceId?: string;
+  /** Connection ID from list-workspaces, search-workspaces, or the resource. */
+  workspaceConnectionId?: string;
   id?: string;
   title?: string;
   description?: string;
@@ -52,18 +56,41 @@ type Input = {
   removeBlocks?: string[];
   removeBlockedBy?: string[];
   removeRelatedTo?: string[];
-};
+}
 
-export default withLinear(async (input: Input) => {
+const execute = withLinear({
+  write: true,
+  references: {
+    id: "issues",
+    team: "teams",
+    cycle: "cycles",
+    milestone: "milestones",
+    project: "projects",
+    assignee: "users",
+    delegate: "users",
+    labels: "labels",
+    parentId: "issues",
+    setReleases: "releases",
+    addReleases: "releases",
+    removeReleases: "releases",
+    blocks: "issues",
+    blockedBy: "issues",
+    relatedTo: "issues",
+    duplicateOf: "issues",
+    removeBlocks: "issues",
+    removeBlockedBy: "issues",
+    removeRelatedTo: "issues",
+  },
+})(async (input: Input, session) => {
   if (input.description !== undefined && input.patch) throw new Error("Pass description or patch, not both.");
-  const existing = input.id ? await resolveIssue(input.id) : undefined;
+  const existing = input.id ? await resolveIssue(session, input.id) : undefined;
   if (!existing && (!input.title || !input.team))
     throw new Error("title and team are required when creating an issue.");
   const description = input.patch
     ? applyPatch(existing?.description ?? "", input.patch as ContentPatch[])
     : input.description;
   const nullable = (value?: string) => (value === "null" ? null : value);
-  const resolved = await issueInput({
+  const resolved = await issueInput(session, {
     ...input,
     currentTeamId: existing?.teamId,
     description,
@@ -79,11 +106,11 @@ export default withLinear(async (input: Input) => {
   });
   let issue;
   if (existing) {
-    const result = await client().updateIssue(existing.id, resolved as IssueUpdateInput);
+    const result = await session.linearClient.updateIssue(existing.id, resolved as IssueUpdateInput);
     if (!result.success || !result.issue) throw new Error("Failed to update issue.");
     issue = await result.issue;
   } else {
-    const result = await client().createIssue({
+    const result = await session.linearClient.createIssue({
       ...resolved,
       slaBreachesAt: resolved.slaBreachesAt ?? undefined,
       title: input.title!,
@@ -94,14 +121,23 @@ export default withLinear(async (input: Input) => {
   }
 
   for (const link of input.links ?? []) {
-    const result = await client().createAttachment({ issueId: issue.id, url: link.url, title: link.title });
+    const result = await session.linearClient.createAttachment({
+      issueId: issue.id,
+      url: link.url,
+      title: link.title,
+    });
     if (!result.success || !result.attachment) throw new Error("Failed to create issue link.");
   }
-  await setIssueReleases(issue, input);
+  await setIssueReleases(session, issue, input);
   await setIssueRelations(
+    session,
     issue,
     { ...input, duplicateOf: input.duplicateOf === "null" ? null : input.duplicateOf },
     input,
   );
   return serializeIssue(issue);
 });
+
+export default function saveIssue(input: Input) {
+  return execute(input);
+}

@@ -3,6 +3,7 @@ import { ActionPanel, Action, Clipboard, getPreferenceValues, Icon, Keyboard, sh
 import { getIssuePromptData, IssueResult } from "../../api/getIssues";
 import { getErrorMessage } from "../../helpers/errors";
 import { getIssuePrompt } from "../../helpers/prompts";
+import { useWorkspace } from "../WorkspaceContext";
 
 type ISSUE_KEY = "title" | "identifier" | "url" | "branchName";
 
@@ -29,13 +30,14 @@ function getTitleLink(issue: IssueResult) {
 }
 
 export default function CopyToClipboardSection({ issue }: { issue: IssueResult }) {
+  const session = useWorkspace();
   const { issueCustomCopyAction } = getPreferenceValues<Preferences>();
 
   async function copyIssueAsPrompt() {
     const toast = await showToast({ style: Toast.Style.Animated, title: "Copying prompt" });
 
     try {
-      await Clipboard.copy(getIssuePrompt(await getIssuePromptData(issue.id)));
+      await Clipboard.copy(getIssuePrompt(await getIssuePromptData(session, issue.id)));
       toast.style = Toast.Style.Success;
       toast.title = "Copied prompt to clipboard";
     } catch (error) {

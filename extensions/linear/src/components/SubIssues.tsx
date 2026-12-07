@@ -1,4 +1,4 @@
-import { Action, ActionPanel, List } from "@raycast/api";
+import { ActionPanel, List } from "@raycast/api";
 import { MutatePromise } from "@raycast/utils";
 
 import { getSubIssues, IssueResult } from "../api/getIssues";
@@ -8,6 +8,7 @@ import usePriorities from "../hooks/usePriorities";
 
 import CreateIssueForm from "./CreateIssueForm";
 import IssueListItem from "./IssueListItem";
+import { WorkspacePush } from "./WorkspaceContext";
 
 type SubIssuesProps = {
   issue: IssueResult;
@@ -15,11 +16,7 @@ type SubIssuesProps = {
 };
 
 export default function SubIssues({ issue, mutateList }: SubIssuesProps) {
-  const {
-    issues,
-    isLoadingIssues,
-    mutateList: mutateSubIssues,
-  } = useIssues((issueId) => getSubIssues(issueId), [issue.id]);
+  const { issues, isLoadingIssues, mutateList: mutateSubIssues } = useIssues("getSubIssues", getSubIssues, [issue.id]);
 
   const { priorities, isLoadingPriorities } = usePriorities();
   const { me, isLoadingMe } = useMe();
@@ -34,7 +31,7 @@ export default function SubIssues({ issue, mutateList }: SubIssuesProps) {
         description="This issue doesn't have any sub-issues."
         actions={
           <ActionPanel>
-            <Action.Push
+            <WorkspacePush
               title="Create Sub-Issue"
               target={
                 <CreateIssueForm

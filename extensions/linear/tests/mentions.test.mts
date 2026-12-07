@@ -13,6 +13,7 @@ import {
   toUserMentions,
 } from "../src/helpers/mentions.ts";
 
+const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const userId = "11111111-1111-4111-8111-111111111111";
 const issueId = "22222222-2222-4222-8222-222222222222";
 const user = {
@@ -35,7 +36,7 @@ const issue = {
 const avatarOr = (fallback: string) => (u: { avatarUrl?: string }) => u.avatarUrl || fallback;
 
 test("issue rows take their icon from the issue itself, so each shows its own status", () => {
-  const [mention] = toIssueMentions([issue], (i) => `${i.state.type}:${i.state.color}`);
+  const [mention] = toIssueMentions(workspaceId, [issue], (i) => `${i.state.type}:${i.state.color}`);
   assert.equal(mention.icon, "started:#ff0000");
 });
 
@@ -65,15 +66,15 @@ test("each query word can match a different name or email field in the server-si
 
 test("user mentions carry stable IDs, the name, and avatars without SDK methods", () => {
   const sdkUser = { ...user, _request: () => assert.fail("SDK method must not run") };
-  const [mention] = toUserMentions([sdkUser], avatarOr("person"));
+  const [mention] = toUserMentions(workspaceId, [sdkUser], avatarOr("person"));
   assert.deepEqual(mention, {
     title: "Alice",
-    uri: `linear://users/${userId}`,
+    uri: `linear://workspaces/${workspaceId}/users/${userId}`,
     icon: user.avatarUrl,
   });
   assert.deepEqual(structuredClone(mention), mention);
   const [fallback] = toUserMentions(
-    [{ ...user, displayName: " ", title: undefined, avatarUrl: undefined }],
+    workspaceId, [{ ...user, displayName: " ", title: undefined, avatarUrl: undefined }],
     avatarOr("person"),
   );
   assert.equal(fallback.title, "Alice Smith");
@@ -82,48 +83,50 @@ test("user mentions carry stable IDs, the name, and avatars without SDK methods"
 });
 
 test("issue mentions show the title with the identifier beside it", () => {
-  const [mention] = toIssueMentions([issue], () => "document");
+  const icon = "document";
+  const [mention] = toIssueMentions(workspaceId, [issue], () => icon);
   assert.deepEqual(mention, {
     title: "Fix sign-in",
-    uri: `linear://issues/${issueId}`,
+    uri: `linear://workspaces/${workspaceId}/issues/${issueId}`,
     description: "ENG-42",
-    icon: "document",
+    icon,
   });
-  const [unassigned] = toIssueMentions([{ ...issue, assignee: undefined, project: undefined }], () => "document");
+  const [unassigned] = toIssueMentions(workspaceId, [{ ...issue, assignee: undefined, project: undefined }], () => icon);
   assert.equal(unassigned.description, "ENG-42");
 });
 
 test("both mention lists are bounded and support no matches", () => {
   assert.equal(
     toUserMentions(
-      Array.from({ length: 60 }, () => user),
+      workspaceId, Array.from({ length: 60 }, () => user),
       avatarOr("person"),
     ).length,
     50,
   );
   assert.equal(
     toIssueMentions(
-      Array.from({ length: 60 }, () => issue),
+      workspaceId, Array.from({ length: 60 }, () => issue),
       () => "document",
     ).length,
     50,
   );
-  assert.deepEqual(toUserMentions([], avatarOr("person")), []);
+  assert.deepEqual(toUserMentions(workspaceId, [], avatarOr("person")), []);
   assert.deepEqual(
-    toIssueMentions([], () => "document"),
+    toIssueMentions(workspaceId, [], () => "document"),
     [],
   );
 });
 
 test("user and issue search URIs route to fresh details without reading the other entity", async () => {
-  const [userMention] = toUserMentions([user], avatarOr("person"));
-  const [issueMention] = toIssueMentions([issue], () => "document");
+  const [userMention] = toUserMentions(workspaceId, [user], avatarOr("person"));
+  const [issueMention] = toIssueMentions(workspaceId, [issue], () => "document");
   const calls: string[] = [];
   const readers = {
     users: async (id: string) => {
       calls.push(`user:${id}`);
       return { ...user, active: true, app: false };
     },
+    projects: async () => assert.fail("Must not read a project"),
     issues: async (id: string) => {
       calls.push(`issue:${id}`);
       return { id, identifier: "ENG-42", description: `Updated description ${calls.length}` };
@@ -150,9 +153,9 @@ test("malformed or unrelated URIs fail before a Linear request", async () => {
     "linear://issues/ENG-42",
     "linear://users/me",
     "linear://users/%2e%2e",
-    `linear://issues/${issueId}/extra`,
-    `linear://issues/${issueId}?query=other`,
-    `linear://users/${userId}#fragment`,
+    `linear://workspaces/${workspaceId}/issues/${issueId}/extra`,
+    `linear://workspaces/${workspaceId}/issues/${issueId}?query=other`,
+    `linear://workspaces/${workspaceId}/users/${userId}#fragment`,
   ]) {
     await assert.rejects(
       readMentionResource(uri, { users: unavailable, issues: unavailable, projects: unavailable }),
@@ -163,9 +166,10 @@ test("malformed or unrelated URIs fail before a Linear request", async () => {
 
 test("a URI cannot resolve to a different resource", async () => {
   await assert.rejects(
-    readMentionResource(`linear://issues/${issueId}`, {
+    readMentionResource(`linear://workspaces/${workspaceId}/issues/${issueId}`, {
       users: async () => assert.fail("Must not read a user"),
       issues: async () => ({ id: userId }),
+      projects: async () => assert.fail("Must not read a project"),
     }),
     /no longer available/,
   );
@@ -178,9 +182,10 @@ test("users deactivated or converted to apps since searching are unavailable", a
     { active: true, app: false, archivedAt: "2026-10-27T00:00:00Z" },
   ]) {
     await assert.rejects(
-      readMentionResource(`linear://users/${userId}`, {
+      readMentionResource(`linear://workspaces/${workspaceId}/users/${userId}`, {
         users: async () => ({ id: userId, ...profile }),
         issues: async () => assert.fail("Must not read an issue"),
+        projects: async () => assert.fail("Must not read a project"),
       }),
       /user is no longer available/,
     );
@@ -190,8 +195,9 @@ test("users deactivated or converted to apps since searching are unavailable", a
 test("resource read failures propagate instead of returning empty content", async () => {
   const failure = new Error("Linear request failed");
   await assert.rejects(
-    readMentionResource(`linear://issues/${issueId}`, {
+    readMentionResource(`linear://workspaces/${workspaceId}/issues/${issueId}`, {
       users: async () => assert.fail("Must not read a user"),
+      projects: async () => assert.fail("Must not read a project"),
       issues: async () => {
         throw failure;
       },
@@ -211,18 +217,18 @@ const project = {
 const iconOf = (p: { icon?: string | null; color: string }) => `${p.icon}:${p.color}`;
 
 test("project mentions show the name, the status, and the project's own icon", () => {
-  const [mention] = toProjectMentions([project], iconOf);
+  const [mention] = toProjectMentions(workspaceId, [project], iconOf);
   assert.deepEqual(mention, {
     title: "Desktop",
-    uri: `linear://projects/${projectId}`,
+    uri: `linear://workspaces/${workspaceId}/projects/${projectId}`,
     description: "In Progress",
     icon: "Rocket:#F2994A",
   });
-  const [bare] = toProjectMentions([{ ...project, status: null }], iconOf);
+  const [bare] = toProjectMentions(workspaceId, [{ ...project, status: null }], iconOf);
   assert.equal(bare.description, "");
   assert.equal(
     toProjectMentions(
-      Array.from({ length: 60 }, () => project),
+      workspaceId, Array.from({ length: 60 }, () => project),
       iconOf,
     ).length,
     50,
@@ -259,7 +265,7 @@ test("the default project list puts yours first, then the others, without repeat
 });
 
 test("project URIs read the project alone", async () => {
-  const [mention] = toProjectMentions([project], iconOf);
+  const [mention] = toProjectMentions(workspaceId, [project], iconOf);
   const resource = await readMentionResource(mention.uri, {
     users: async () => assert.fail("Must not read a user"),
     issues: async () => assert.fail("Must not read an issue"),

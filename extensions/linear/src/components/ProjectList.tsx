@@ -1,5 +1,5 @@
-import { List } from "@raycast/api";
-import { useMemo, useState } from "react";
+import { ActionPanel, List } from "@raycast/api";
+import { useMemo } from "react";
 
 import { ProjectResult } from "../api/getProjects";
 import { getInitiativeIcon } from "../helpers/initiatives";
@@ -7,12 +7,21 @@ import { useInitiatives } from "../hooks/useInitiatives";
 import useMe from "../hooks/useMe";
 import usePriorities from "../hooks/usePriorities";
 import useProjects from "../hooks/useProjects";
+import { useWorkspaceSetting } from "../hooks/useWorkspaceSetting";
 
 import Project from "./Project";
+import { SwitchWorkspaceAction, useWorkspace } from "./WorkspaceContext";
+import { WorkspaceDropdown } from "./WorkspaceReadView";
 
-export default function ProjectList() {
-  const [initiativeId, setInitiativeId] = useState<string>("");
-  const [searchText, setSearchText] = useState<string>("");
+export default function ProjectList({
+  searchText,
+  setSearchText,
+}: {
+  searchText: string;
+  setSearchText: (query: string) => void;
+}) {
+  const { workspace } = useWorkspace();
+  const [initiativeId, setInitiativeId] = useWorkspaceSetting("project-list-initiative", "");
   const { projects, isLoadingProjects, mutateProjects, pagination } = useProjects(undefined, {
     searchText,
     pageSize: 20,
@@ -47,11 +56,12 @@ export default function ProjectList() {
 
   return (
     <List
+      navigationTitle={`Search Projects • ${workspace.name}`}
       isLoading={isLoadingProjects || isLoadingInitiatives || isLoadingPriorities || isLoadingMe}
       {...((initiatives ?? []).length > 0
         ? {
             searchBarAccessory: (
-              <List.Dropdown tooltip="Change Initiative" onChange={setInitiativeId} storeValue>
+              <List.Dropdown tooltip="Change Initiative" onChange={setInitiativeId} value={initiativeId}>
                 <List.Dropdown.Item value="" title="All Projects" />
 
                 <List.Dropdown.Section title="Initiatives">
@@ -67,7 +77,7 @@ export default function ProjectList() {
               </List.Dropdown>
             ),
           }
-        : {})}
+        : { searchBarAccessory: <WorkspaceDropdown /> })}
       filtering={{ keepSectionOrder: true }}
       onSearchTextChange={setSearchText}
       pagination={pagination}
@@ -87,6 +97,11 @@ export default function ProjectList() {
 
       <List.EmptyView
         title={initiativeId ? "There are no projects in this initiative." : "There are no projects in this workspace."}
+        actions={
+          <ActionPanel>
+            <SwitchWorkspaceAction />
+          </ActionPanel>
+        }
       />
     </List>
   );

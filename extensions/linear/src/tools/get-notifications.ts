@@ -1,9 +1,11 @@
-import { getLinearClient } from "../api/linearClient";
+import type { WorkspaceSession } from "../workspaces/connection";
 
 import { collectFiltered, CursorPageInput } from "./linearUtils";
 import { withLinear } from "./withLinear";
 
 interface Input extends CursorPageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Only return notifications that have not been read */ unreadOnly?: boolean;
@@ -16,8 +18,8 @@ interface Input extends CursorPageInput {
  *
  * Linear's `NotificationFilter` has no read-state field, so `unreadOnly` filters fetched pages on the client. The scan stops after `MAX_UNREAD_SCAN_PAGES` pages so a long, mostly read inbox does not trigger a burst of requests; the returned cursor continues from there.
  */
-export default withLinear(async (input: Input) => {
-  const { graphQLClient } = getLinearClient();
+export async function listWorkspaceNotifications(session: WorkspaceSession, input: Input, query = "") {
+  const { graphQLClient } = session;
   const page = await collectFiltered(
     async ({ first, after }) => {
       const { data } = await graphQLClient.rawRequest<NotificationPage, Record<string, unknown>>(NOTIFICATIONS_QUERY, {
@@ -27,12 +29,20 @@ export default withLinear(async (input: Input) => {
       if (!data) throw new Error("Failed to load notifications.");
       return data.notifications;
     },
-    (notification) => !input.unreadOnly || !notification.readAt,
+    (notification) =>
+      (!input.unreadOnly || !notification.readAt) &&
+      (!query || notification.title.toLowerCase().includes(query.toLowerCase())),
     input,
-    input.unreadOnly ? MAX_UNREAD_SCAN_PAGES : undefined,
+    input.unreadOnly || query ? MAX_UNREAD_SCAN_PAGES : undefined,
   );
   return { nodes: page.nodes.map(serializeNotification), nextCursor: page.nextCursor };
-});
+}
+
+const execute = withLinear()((input: Input, session) => listWorkspaceNotifications(session, input));
+
+export default function getNotifications(input: Input) {
+  return execute(input);
+}
 
 /** Flattens a notification to the fields needed to describe it, keeping comment bodies bounded so one long comment cannot dominate the result. */
 function serializeNotification(notification: NotificationNode) {

@@ -8,15 +8,17 @@ import {
 } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = {
+interface Input {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   id: string;
   includeRelations?: boolean;
   includeCustomerNeeds?: boolean;
   includeReleases?: boolean;
-};
+}
 
-export default withLinear(async (input: Input) => {
-  const issue = await resolveIssue(input.id);
+const execute = withLinear({ references: { id: "issues" } })(async (input: Input, session) => {
+  const issue = await resolveIssue(session, input.id);
   return {
     ...(await serializeIssue(issue)),
     branchName: issue.branchName,
@@ -35,3 +37,7 @@ export default withLinear(async (input: Input) => {
       : undefined,
   };
 });
+
+export default function getIssue(input: Input) {
+  return execute(input);
+}

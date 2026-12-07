@@ -3,7 +3,6 @@ import { FormValidation, MutatePromise, useForm } from "@raycast/utils";
 import { useState } from "react";
 
 import { ProjectResult } from "../api/getProjects";
-import { getLinearClient } from "../api/linearClient";
 import { getErrorMessage } from "../helpers/errors";
 import { projectStatusIcon } from "../helpers/projects";
 import { getTeamIcon } from "../helpers/teams";
@@ -13,14 +12,16 @@ import useTeams from "../hooks/useTeams";
 import useUsers from "../hooks/useUsers";
 
 import { CreateProjectValues } from "./CreateProjectForm";
+import { useWorkspace } from "./WorkspaceContext";
 
 type EditProjectProps = {
   project: ProjectResult;
-  mutateProjects: MutatePromise<ProjectResult[], ProjectResult[]>;
+  mutateProjects: MutatePromise<ProjectResult[] | undefined>;
 };
 
 export default function EditProjectForm({ project, mutateProjects }: EditProjectProps) {
-  const { linearClient } = getLinearClient();
+  const session = useWorkspace();
+  const { linearClient } = session;
 
   const { pop } = useNavigation();
 

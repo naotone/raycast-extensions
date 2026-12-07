@@ -1,13 +1,18 @@
-import { Action, ActionPanel, Icon, List } from "@raycast/api";
+import { ActionPanel, Icon, List } from "@raycast/api";
 import { useState } from "react";
 
-import { getMyIssuesByView, MyIssuesView } from "./api/getIssues";
+import { getMyIssuesByView, getMyIssuesPage, MyIssuesView } from "./api/getIssues";
 import CreateIssueForm from "./components/CreateIssueForm";
-import StateIssueList from "./components/StateIssueList";
-import View from "./components/View";
+import StateIssueList, { groupIssuesByState } from "./components/StateIssueList";
+import { SwitchWorkspaceAction, WorkspacePush } from "./components/WorkspaceContext";
+import { WorkspaceIssueRows } from "./components/WorkspaceIssueRows";
+import { WorkspaceQueryList } from "./components/WorkspaceQueryList";
+import { WorkspaceReadView } from "./components/WorkspaceReadView";
 import useIssues from "./hooks/useIssues";
 import useMe from "./hooks/useMe";
 import usePriorities from "./hooks/usePriorities";
+import { appendPageById } from "./workspaces/workspacePages";
+import type { Workspace } from "./workspaces/workspaceStore";
 
 const views: { id: MyIssuesView; title: string; icon: Icon; emptyDescription: string }[] = [
   {
@@ -30,10 +35,10 @@ const views: { id: MyIssuesView; title: string; icon: Icon; emptyDescription: st
   },
 ];
 
-function MyIssues() {
-  const [view, setView] = useState<MyIssuesView>("assigned");
+type ViewProps = { view: MyIssuesView; setView: (view: MyIssuesView) => void };
 
-  const { issues, isLoadingIssues, mutateList } = useIssues(getMyIssuesByView, [view]);
+function MyIssues({ view, setView }: ViewProps) {
+  const { issues, isLoadingIssues, mutateList } = useIssues("getMyIssuesByView", getMyIssuesByView, [view]);
   const { priorities, isLoadingPriorities } = usePriorities();
   const { me, isLoadingMe } = useMe();
 
@@ -57,7 +62,7 @@ function MyIssues() {
         description={selectedView.emptyDescription}
         actions={
           <ActionPanel>
-            <Action.Push
+            <WorkspacePush
               title="Create Issue"
               target={
                 <CreateIssueForm
@@ -67,6 +72,7 @@ function MyIssues() {
                 />
               }
             />
+            <SwitchWorkspaceAction />
           </ActionPanel>
         }
       />
@@ -76,10 +82,42 @@ function MyIssues() {
   );
 }
 
-export default function Command() {
+function MyIssuesAcrossWorkspaces({ workspaces, view, setView }: ViewProps & { workspaces: Workspace[] }) {
   return (
-    <View>
-      <MyIssues />
-    </View>
+    <WorkspaceQueryList
+      navigationTitle="My Issues • All Workspaces"
+      emptyTitle="No Issues Found"
+      searchBarPlaceholder="Filter by ID, title, status, assignee or priority"
+      filtering={{ keepSectionOrder: true }}
+      searchBarAccessory={
+        <List.Dropdown tooltip="Change View" value={view} onChange={(value) => setView(value as MyIssuesView)}>
+          {views.map(({ id, title, icon }) => (
+            <List.Dropdown.Item key={id} value={id} title={title} icon={icon} />
+          ))}
+        </List.Dropdown>
+      }
+      query={{
+        workspaces,
+        key: `my-issues:${view}`,
+        load: (session, cursor) => getMyIssuesPage(session, view, cursor),
+        append: appendPageById,
+      }}
+      render={(row, mutate) => (
+        <WorkspaceIssueRows
+          issues={groupIssuesByState(row.data ?? []).flatMap((group) => group.issues)}
+          mutate={mutate}
+        />
+      )}
+    />
+  );
+}
+
+export default function Command() {
+  const [view, setView] = useState<MyIssuesView>("assigned");
+  return (
+    <WorkspaceReadView
+      single={<MyIssues {...{ view, setView }} />}
+      multiple={(workspaces) => <MyIssuesAcrossWorkspaces {...{ view, setView, workspaces }} />}
+    />
   );
 }

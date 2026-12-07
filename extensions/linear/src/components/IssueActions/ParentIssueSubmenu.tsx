@@ -15,7 +15,7 @@ export default function ParentIssueSubmenus({
   updateIssue: (params: UpdateIssueParams) => void;
 }) {
   const [load, setLoad] = useState(false);
-  const { issues, isLoadingIssues } = useIssues(getLastCreatedIssues, [], { execute: load });
+  const { issues, isLoadingIssues } = useIssues("getLastCreatedIssues", getLastCreatedIssues, [], { execute: load });
 
   const currentParent = issue.parent;
   const parentIssueId = currentParent?.id;

@@ -1,9 +1,9 @@
-import { useCachedPromise } from "@raycast/utils";
-
 import { getMilestones } from "../api/getMilestones";
 
+import { useWorkspacePromise } from "./useWorkspacePromise";
+
 export default function useMilestones(projectId?: string, config?: { execute?: boolean }) {
-  const { data, error, isLoading, mutate } = useCachedPromise(getMilestones, [projectId], {
+  const { data, error, isLoading, mutate } = useWorkspacePromise("getMilestones", getMilestones, [projectId], {
     execute: config?.execute !== false,
   });
 

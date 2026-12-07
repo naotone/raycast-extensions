@@ -1,4 +1,4 @@
-import { Action, ActionPanel, Color, getPreferenceValues, Icon, List } from "@raycast/api";
+import { ActionPanel, Color, getPreferenceValues, Icon, List } from "@raycast/api";
 import { format } from "date-fns";
 
 import { getDocumentCreatorTooltip, getDocumentKeywords } from "../../helpers/documentCreator";
@@ -7,6 +7,7 @@ import { getInitiativeIcon } from "../../helpers/initiatives";
 import { getProjectIcon } from "../../helpers/projects";
 import { getUserIcon } from "../../helpers/users";
 import OpenInLinear from "../OpenInLinear";
+import { SwitchWorkspaceAction, WorkspacePush } from "../WorkspaceContext";
 
 import { DocumentActions, DocumentActionsProps } from "./DocumentActions";
 import { DocumentDetail } from "./DocumentDetail";
@@ -64,9 +65,10 @@ export function Document({ doc, ...rest }: DocumentActionsProps) {
         <ActionPanel>
           {openInLinearFirst ? <OpenInLinear title="Open Document" url={doc.url} /> : null}
 
-          <Action.Push title="Show Content" target={<DocumentDetail doc={doc} {...rest} />} icon={Icon.Eye} />
+          <WorkspacePush title="Show Content" target={<DocumentDetail doc={doc} {...rest} />} icon={Icon.Eye} />
 
           <DocumentActions doc={doc} hideOpenInLinear={openInLinearFirst} {...rest} />
+          <SwitchWorkspaceAction />
         </ActionPanel>
       }
     />

@@ -1,13 +1,12 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
-  "name": "linear",
-  "title": "Linear",
-  "description": "Create, search and update Linear issues, browse projects, cycles, documents and custom views, and see Linear notifications in the menu bar.",
+  "name": "linear-multi-workspace",
+  "title": "Linear Multi-Workspace",
+  "description": "Search issues, projects and documents across Linear workspaces, create in a chosen workspace, and see notifications in the menu bar.",
   "icon": "linear-app-icon.png",
-  "owner": "linear",
-  "access": "public",
-  "author": "thomaslombart",
+  "author": "naotone",
   "contributors": [
+    "thomaslombart",
     "thomas",
     "peduarte",
     "pernielsentikaer",
@@ -88,9 +87,22 @@
   ],
   "commands": [
     {
+      "name": "choose-write-workspace",
+      "title": "Choose Workspace for Quick Action",
+      "description": "Choose the Linear workspace for a pending quick issue or comment.",
+      "mode": "view"
+    },
+    {
+      "name": "switch-workspace",
+      "title": "Manage Linear Workspaces",
+      "description": "Manage connected Linear workspaces and choose the default scope for search and notifications.",
+      "mode": "view",
+      "keywords": ["account", "api key", "workspace"]
+    },
+    {
       "name": "create-issue",
       "title": "Create Issue",
-      "description": "Create and assign new issues.",
+      "description": "Create an issue in a Linear team or resume a workspace draft.",
       "mode": "view",
       "preferences": [
         {
@@ -146,13 +158,13 @@
     {
       "name": "search-issues",
       "title": "Search Issues",
-      "description": "Search issues globally in all projects.",
+      "description": "Search issues across connected Linear workspaces or filter to one workspace.",
       "mode": "view"
     },
     {
       "name": "assigned-issues",
       "title": "My Issues",
-      "description": "View and modify issues that are assigned to you.",
+      "description": "View your assigned, created, or subscribed issues by workspace.",
       "mode": "view",
       "keywords": [
         "assigned"
@@ -161,51 +173,51 @@
     {
       "name": "created-issues",
       "title": "Created Issues",
-      "description": "View and modify issues that you have created.",
+      "description": "View and modify issues you've created in connected Linear workspaces.",
       "mode": "view"
     },
     {
       "name": "active-cycle",
       "title": "Active Cycle",
-      "description": "View and modify issues that are in the active cycle.",
+      "description": "Choose a workspace team and view or modify issues in its active cycle.",
       "mode": "view"
     },
     {
       "name": "search-projects",
       "title": "Search Projects",
-      "description": "Explore projects for your Linear team.",
+      "description": "Search projects across connected Linear workspaces.",
       "mode": "view"
     },
     {
       "name": "search-custom-views",
       "title": "Search Custom Views",
-      "description": "Browse custom views and their issues.",
+      "description": "Browse custom views and their issues across connected Linear workspaces.",
       "mode": "view"
     },
     {
       "name": "search-documents",
       "title": "Search Documents",
-      "description": "Explore documents for your Linear team.",
+      "description": "Search documents across connected Linear workspaces.",
       "mode": "view"
     },
     {
       "name": "create-project",
       "title": "Create Project",
-      "description": "Create projects for your Linear team.",
+      "description": "Create a project in one workspace or resume a workspace draft.",
       "mode": "view"
     },
     {
       "name": "notifications",
       "title": "Notifications",
-      "description": "Read your latest Linear notifications.",
+      "description": "Read and manage Linear notifications by workspace.",
       "mode": "view"
     },
     {
       "name": "unread-notifications",
       "title": "Unread Notifications",
-      "description": "Show unread notifications in the Menu Bar.",
+      "description": "Show unread notifications across Linear workspaces in the Menu Bar.",
       "mode": "menu-bar",
-      "subtitle": "Linear",
+      "subtitle": "Linear Multi-Workspace",
       "interval": "15m",
       "preferences": [
         {
@@ -229,25 +241,9 @@
     {
       "name": "create-issue-for-myself",
       "title": "Create Issue for Myself",
-      "description": "Create and assign a new issue to yourself.",
+      "description": "Create an issue assigned to you with an explicit or chosen Linear workspace.",
       "mode": "no-view",
       "preferences": [
-        {
-          "name": "preferredTeamKey",
-          "type": "textfield",
-          "title": "Preferred Team",
-          "placeholder": "RAY",
-          "description": "Specify the Key (e.g. RAY) of the preferred team. If not specified, the first team is used.",
-          "required": false
-        },
-        {
-          "name": "preferredStatusName",
-          "type": "textfield",
-          "title": "Preferred Status",
-          "placeholder": "Todo",
-          "description": "Specify the name of the preferred status for new issues (e.g. Todo, Backlog). If not specified, uses Linear's default.",
-          "required": false
-        },
         {
           "name": "shouldCloseMainWindow",
           "type": "checkbox",
@@ -269,13 +265,19 @@
           "name": "description",
           "placeholder": "Description",
           "type": "text"
+        },
+        {
+          "name": "workspace",
+          "placeholder": "Workspace ID or URL key",
+          "type": "text",
+          "required": false
         }
       ]
     },
     {
       "name": "quick-add-comment-to-issue",
       "title": "Quick Add Comment to Issue",
-      "description": "Quickly add a comment to an issue using its ID.",
+      "description": "Add a comment using an issue ID, a Linear URL, or an explicit workspace and issue ID.",
       "mode": "no-view",
       "preferences": [
         {
@@ -297,21 +299,37 @@
         },
         {
           "name": "issueId",
-          "placeholder": "Issue ID",
+          "placeholder": "Issue ID or Linear URL",
           "type": "text",
           "required": true
+        },
+        {
+          "name": "workspace",
+          "placeholder": "Workspace ID or URL key",
+          "type": "text",
+          "required": false
         }
       ]
     },
     {
       "name": "favorites",
       "title": "Favorites",
-      "description": "Browse through your Linear favorites.",
+      "description": "Browse Linear favorites across connected workspaces.",
       "mode": "view"
     }
   ],
   "resourceProvider": "read-resource",
   "tools": [
+    {
+      "name": "search-workspaces",
+      "title": "Search Across Linear Workspaces",
+      "description": "Search or list resources from several Linear workspaces. Each workspace has its own results, IDs, cursor, and error. Use to disambiguate short issue IDs."
+    },
+    {
+      "name": "list-workspaces",
+      "title": "List Connected Workspaces",
+      "description": "Find connected Linear workspaces, their organization and connection IDs, and the default read scope. Use to resolve workspaces for reads and writes."
+    },
     {
       "name": "search-user-mentions",
       "title": "Users",

@@ -1,4 +1,4 @@
-import { Color, Icon, List } from "@raycast/api";
+import { ActionPanel, Color, Icon, List } from "@raycast/api";
 import { useMemo, useState } from "react";
 
 import { DocumentEntity } from "../../api/getDocuments";
@@ -8,6 +8,8 @@ import { getProjectIcon } from "../../helpers/projects";
 import { useDocuments } from "../../hooks/useDocuments";
 import { useInitiatives } from "../../hooks/useInitiatives";
 import useProjects from "../../hooks/useProjects";
+import { useWorkspaceSetting } from "../../hooks/useWorkspaceSetting";
+import { SwitchWorkspaceAction, useWorkspace } from "../WorkspaceContext";
 
 import { Document } from "./Document";
 
@@ -16,8 +18,14 @@ type DocumentListProps = {
 };
 
 export function DocumentList({ project }: DocumentListProps) {
+  const { workspace } = useWorkspace();
   const [query, setQuery] = useState<string>("");
-  const [entity, setEntity] = useState<DocumentEntity>({ projectId: "" });
+  const [entityValue, setEntityValue] = useWorkspaceSetting("document-list-entity", "");
+  const entity: DocumentEntity = project
+    ? { projectId: project.id }
+    : entityValue.startsWith("initiative:")
+      ? { initiativeId: entityValue.slice("initiative:".length) }
+      : { projectId: entityValue.replace(/^project:/, "") };
 
   const { projects, isLoadingProjects } = useProjects();
   const { initiatives, isLoadingInitiatives } = useInitiatives();
@@ -49,20 +57,11 @@ export function DocumentList({ project }: DocumentListProps) {
   return (
     <List
       isLoading={isLoadingProjects || isLoadingDocs || isLoadingInitiatives}
-      navigationTitle={project ? `${project.name} Documents` : undefined}
+      navigationTitle={project ? `${project.name} Documents` : `Search Documents • ${workspace.name}`}
       {...(!project && ((projects ?? []).length > 0 || (initiatives ?? []).length > 0)
         ? {
             searchBarAccessory: (
-              <List.Dropdown
-                tooltip="Change Entity"
-                onChange={(newValue) => {
-                  const entity: DocumentEntity = newValue.startsWith("initiative:")
-                    ? { initiativeId: newValue.replace("initiative:", "") }
-                    : { projectId: newValue.replace("project:", "") };
-                  setEntity(entity);
-                }}
-                storeValue
-              >
+              <List.Dropdown tooltip="Change Entity" onChange={setEntityValue} value={entityValue}>
                 <List.Dropdown.Item value="" title="All Documents" />
 
                 {(initiatives ?? []).length > 0 && (
@@ -103,7 +102,15 @@ export function DocumentList({ project }: DocumentListProps) {
       {filteredDocs.map((doc) => (
         <Document key={doc.id} {...{ doc, mutateDocs, projects, initiatives }} />
       ))}
-      <List.EmptyView title="No documents found" icon={{ source: Icon.DeleteDocument, tintColor: Color.Orange }} />
+      <List.EmptyView
+        title="No documents found"
+        icon={{ source: Icon.DeleteDocument, tintColor: Color.Orange }}
+        actions={
+          <ActionPanel>
+            <SwitchWorkspaceAction />
+          </ActionPanel>
+        }
+      />
     </List>
   );
 }

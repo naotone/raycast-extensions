@@ -3,19 +3,22 @@ import { PaginationOrderBy } from "@linear/sdk";
 import { getUserMentionIcon } from "../helpers/mentionIcons";
 import { getUserMentionFilter, toUserMentions } from "../helpers/mentions";
 
-import { client } from "./linearUtils";
-import { withLinear } from "./withLinear";
+import { searchWorkspaceMentions } from "./workspaceMentions";
 
-type Input = {
+interface Input {
+  /** Linear organization ID from list-workspaces. Omit to use the configured read scope. */
+  workspaceId?: string;
   /** What the user typed in the Users mention search, empty for the default list. */
   query: string;
-};
+}
 
-export default withLinear(async ({ query }: Input) => {
-  const users = await client().users({
-    first: 50,
-    orderBy: PaginationOrderBy.UpdatedAt,
-    filter: getUserMentionFilter(query),
+export default function searchUserMentions({ query, workspaceId }: Input) {
+  return searchWorkspaceMentions(workspaceId, async (session) => {
+    const users = await session.linearClient.users({
+      first: 50,
+      orderBy: PaginationOrderBy.UpdatedAt,
+      filter: getUserMentionFilter(query),
+    });
+    return toUserMentions(session.workspace.id, users.nodes, getUserMentionIcon);
   });
-  return toUserMentions(users.nodes, getUserMentionIcon);
-});
+}

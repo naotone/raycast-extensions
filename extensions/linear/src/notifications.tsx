@@ -1,42 +1,45 @@
-import { ActionPanel, Action, List, showToast, Toast, Icon, launchCommand, LaunchType, Keyboard } from "@raycast/api";
+import { ActionPanel, Action, List, showToast, Toast, Icon, Keyboard, type LaunchProps } from "@raycast/api";
 import { format } from "date-fns";
 
 import { deleteNotification as linearDeleteNotification } from "./api/deleteNotification";
-import { NotificationResult } from "./api/getNotifications";
+import { getNotificationPage, type NotificationResult } from "./api/getNotifications";
 import { updateNotification } from "./api/updateNotification";
 import IssueDetail from "./components/IssueDetail";
 import OpenInLinear from "./components/OpenInLinear";
 import View from "./components/View";
+import { SwitchWorkspaceAction, useWorkspace, WorkspacePush } from "./components/WorkspaceContext";
+import { WorkspaceQueryList } from "./components/WorkspaceQueryList";
+import { WorkspaceReadView } from "./components/WorkspaceReadView";
 import { getBotIcon } from "./helpers/bots";
 import { getErrorMessage } from "./helpers/errors";
 import { getNotificationIcon, getNotificationURL } from "./helpers/notifications";
 import { getUserIcon } from "./helpers/users";
 import useMe from "./hooks/useMe";
-import useNotifications from "./hooks/useNotifications";
+import useNotifications, { partitionNotifications } from "./hooks/useNotifications";
 import usePriorities from "./hooks/usePriorities";
+import { refreshNotificationMenu, workspaceErrorAction } from "./workspaces/actions";
+import { issueRowIdentity } from "./workspaces/issueBranding";
+import { markWorkspaceNotificationsAsRead } from "./workspaces/notificationMenu";
+import { appendPageById } from "./workspaces/workspacePages";
+import type { WorkspaceRef } from "./workspaces/workspaceStore";
 
-function Notifications() {
-  const {
-    urlKey,
-    readNotifications,
-    unreadNotifications,
-    notificationsError,
-    isLoadingNotifications,
-    mutateNotifications,
-  } = useNotifications();
+function NotificationSections({
+  urlKey,
+  readNotifications,
+  unreadNotifications,
+  mutateNotifications,
+  combined,
+}: Pick<
+  ReturnType<typeof useNotifications>,
+  "urlKey" | "readNotifications" | "unreadNotifications" | "mutateNotifications"
+> & { combined?: boolean }) {
+  const session = useWorkspace();
+  const { workspace } = session;
 
-  const { priorities, isLoadingPriorities } = usePriorities();
-  const { me, isLoadingMe } = useMe();
+  const { priorities } = usePriorities();
+  const { me } = useMe();
 
-  const inboxUrl = `https://linear.app/${urlKey}/inbox`;
-
-  if (notificationsError) {
-    showToast({
-      style: Toast.Style.Failure,
-      title: "Failed to fetch latest notifications",
-      message: getErrorMessage(notificationsError),
-    });
-  }
+  const inboxUrl = `https://linear.app/${urlKey ?? session.workspace.urlKey}/inbox`;
 
   const sections = [
     { title: "Unread", notifications: unreadNotifications },
@@ -47,7 +50,7 @@ function Notifications() {
     try {
       await showToast({ style: Toast.Style.Animated, title: "Marking as read" });
 
-      await mutateNotifications(updateNotification({ id: notification.id, readAt: new Date() }), {
+      await mutateNotifications(updateNotification(session, { id: notification.id, readAt: new Date() }), {
         optimisticUpdate(data) {
           if (!data) {
             return data;
@@ -74,12 +77,13 @@ function Notifications() {
       });
 
       await showToast({ style: Toast.Style.Success, title: "Marked as read" });
-      await launchCommand({ name: "unread-notifications", type: LaunchType.Background });
+      await refreshNotificationMenu();
     } catch (error) {
       showToast({
         style: Toast.Style.Failure,
         title: "Failed to mark notification as read",
         message: getErrorMessage(error),
+        primaryAction: workspaceErrorAction(error),
       });
     }
   }
@@ -88,7 +92,7 @@ function Notifications() {
     try {
       await showToast({ style: Toast.Style.Animated, title: "Marking as unread" });
 
-      await mutateNotifications(updateNotification({ id: notification.id, readAt: null }), {
+      await mutateNotifications(updateNotification(session, { id: notification.id, readAt: null }), {
         optimisticUpdate(data) {
           if (!data) {
             return data;
@@ -115,12 +119,13 @@ function Notifications() {
       });
 
       await showToast({ style: Toast.Style.Success, title: "Marked as unread" });
-      await launchCommand({ name: "unread-notifications", type: LaunchType.Background });
+      await refreshNotificationMenu();
     } catch (error) {
       showToast({
         style: Toast.Style.Failure,
         title: "Failed to mark notification as unread",
         message: getErrorMessage(error),
+        primaryAction: workspaceErrorAction(error),
       });
     }
   }
@@ -129,7 +134,7 @@ function Notifications() {
     try {
       await showToast({ style: Toast.Style.Animated, title: "Deleting notification" });
 
-      await mutateNotifications(linearDeleteNotification(notification.id), {
+      await mutateNotifications(linearDeleteNotification(session, notification.id), {
         optimisticUpdate(data) {
           if (!data) {
             return data;
@@ -151,11 +156,13 @@ function Notifications() {
       });
 
       await showToast({ style: Toast.Style.Success, title: "Deleted notification" });
+      await refreshNotificationMenu();
     } catch (error) {
       showToast({
         style: Toast.Style.Failure,
         title: "Failed to delete notification",
         message: getErrorMessage(error),
+        primaryAction: workspaceErrorAction(error),
       });
     }
   }
@@ -174,55 +181,55 @@ function Notifications() {
 
       const readAt = new Date();
 
-      await mutateNotifications(
-        Promise.all(unreadNotifications.map((notification) => updateNotification({ id: notification.id, readAt }))),
-        {
-          optimisticUpdate(data) {
-            if (!data) {
-              return data;
-            }
-            return {
-              ...data,
-              notifications: data?.notifications?.map((x) => (x.readAt ? x : { ...x, readAt })),
-            };
-          },
-          rollbackOnError(data) {
-            if (!data) {
-              return data;
-            }
-            return {
-              ...data,
-              notifications: data?.notifications?.map((x) => {
-                const original = unreadNotifications.find((n) => n.id === x.id);
-                return original ? { ...x, readAt: original.readAt } : x;
-              }),
-            };
-          },
-          shouldRevalidateAfter: true,
+      await mutateNotifications(markWorkspaceNotificationsAsRead(session, unreadNotifications), {
+        optimisticUpdate(data) {
+          if (!data) {
+            return data;
+          }
+          return {
+            ...data,
+            notifications: data?.notifications?.map((x) => (x.readAt ? x : { ...x, readAt })),
+          };
         },
-      );
+        rollbackOnError(data) {
+          if (!data) {
+            return data;
+          }
+          return {
+            ...data,
+            notifications: data?.notifications?.map((x) => {
+              const original = unreadNotifications.find((n) => n.id === x.id);
+              return original ? { ...x, readAt: original.readAt } : x;
+            }),
+          };
+        },
+        shouldRevalidateAfter: true,
+      });
 
       await showToast({ style: Toast.Style.Success, title: "Marked all as read" });
-      await launchCommand({ name: "unread-notifications", type: LaunchType.Background });
+      await refreshNotificationMenu();
     } catch (error) {
       showToast({
         style: Toast.Style.Failure,
         title: "Failed to mark all as read",
         message: getErrorMessage(error),
+        primaryAction: workspaceErrorAction(error),
       });
     }
   }
 
   return (
-    <List isLoading={isLoadingNotifications || isLoadingPriorities || isLoadingMe}>
-      <List.EmptyView title="Inbox" description="You don't have any notifications." />
-
+    <>
       {sections.map(({ title, notifications }) => {
         const numberOfNotifications =
           notifications.length === 1 ? "1 notification" : `${notifications.length} notifications`;
 
         return (
-          <List.Section title={title} subtitle={numberOfNotifications} key={title}>
+          <List.Section
+            title={combined ? `${workspace.name} • ${title}` : title}
+            subtitle={numberOfNotifications}
+            key={title}
+          >
             {notifications.map((notification) => {
               const createdAt = new Date(notification.createdAt);
 
@@ -255,7 +262,8 @@ function Notifications() {
                 <List.Item
                   title={notificationTitle}
                   subtitle={notificationSubtitle}
-                  key={notification.id}
+                  key={issueRowIdentity(workspace, notification.id)}
+                  id={issueRowIdentity(workspace, notification.id)}
                   keywords={keywords}
                   icon={
                     notification.actor
@@ -298,7 +306,7 @@ function Notifications() {
                       )}
                       {unreadNotifications.length > 0 ? (
                         <Action
-                          title="Mark All as Read"
+                          title={`Mark All as Read in ${workspace.name}`}
                           icon={Icon.CheckCircle}
                           shortcut={{
                             macOS: { modifiers: ["cmd", "shift"], key: "u" },
@@ -310,7 +318,7 @@ function Notifications() {
                       {url ? <OpenInLinear url={url} /> : null}
                       <ActionPanel.Section>
                         {notification.issue ? (
-                          <Action.Push
+                          <WorkspacePush
                             title="Open Issue in Raycast"
                             target={<IssueDetail issue={notification.issue} priorities={priorities} me={me} />}
                             icon={Icon.RaycastLogoNeg}
@@ -349,6 +357,7 @@ function Notifications() {
                           shortcut={Keyboard.Shortcut.Common.Refresh}
                           onAction={() => mutateNotifications()}
                         />
+                        <SwitchWorkspaceAction />
                       </ActionPanel.Section>
                     </ActionPanel>
                   }
@@ -358,14 +367,63 @@ function Notifications() {
           </List.Section>
         );
       })}
+    </>
+  );
+}
+
+function Notifications() {
+  const { workspace } = useWorkspace();
+  const inbox = useNotifications();
+  return (
+    <List navigationTitle={`Notifications • ${workspace.name}`} isLoading={inbox.isLoadingNotifications}>
+      <List.EmptyView
+        title="Inbox"
+        description="You don't have any notifications."
+        actions={
+          <ActionPanel>
+            <SwitchWorkspaceAction />
+          </ActionPanel>
+        }
+      />
+      <NotificationSections {...inbox} />
     </List>
   );
 }
 
-export default function Command() {
+export default function Command({ launchContext }: LaunchProps<{ launchContext: { workspace?: WorkspaceRef } }>) {
+  if (launchContext?.workspace)
+    return (
+      <View workspace={launchContext.workspace}>
+        <Notifications />
+      </View>
+    );
   return (
-    <View>
-      <Notifications />
-    </View>
+    <WorkspaceReadView
+      single={<Notifications />}
+      multiple={(workspaces) => (
+        <WorkspaceQueryList
+          navigationTitle="Notifications • All Workspaces"
+          emptyTitle="No Notifications"
+          wrapSections={false}
+          query={{
+            workspaces,
+            key: "all-notifications",
+            load: getNotificationPage,
+            append: (previous, next) => ({
+              ...next,
+              notifications: appendPageById(previous.notifications ?? [], next.notifications ?? []),
+            }),
+          }}
+          render={(row, mutateNotifications) => (
+            <NotificationSections
+              urlKey={row.data?.urlKey}
+              {...partitionNotifications(row.data?.notifications)}
+              mutateNotifications={mutateNotifications}
+              combined
+            />
+          )}
+        />
+      )}
+    />
   );
 }

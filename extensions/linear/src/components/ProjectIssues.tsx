@@ -1,15 +1,16 @@
 import { IssuePriorityValue, User } from "@linear/sdk";
-import { Action, ActionPanel, List } from "@raycast/api";
-import { useCachedState } from "@raycast/utils";
+import { ActionPanel, List } from "@raycast/api";
 import { useMemo } from "react";
 
 import { getProjectIssues } from "../api/getIssues";
 import { getMilestoneIcon } from "../helpers/milestones";
 import useIssues from "../hooks/useIssues";
 import useMilestones from "../hooks/useMilestones";
+import { useWorkspaceSetting } from "../hooks/useWorkspaceSetting";
 
 import CreateIssueForm from "./CreateIssueForm";
 import StateIssueList from "./StateIssueList";
+import { WorkspacePush } from "./WorkspaceContext";
 
 type ProjectIssuesProps = {
   projectId: string;
@@ -19,8 +20,8 @@ type ProjectIssuesProps = {
 };
 
 export default function ProjectIssues({ projectId, priorities, me }: ProjectIssuesProps) {
-  const { issues, isLoadingIssues, mutateList } = useIssues(getProjectIssues, [projectId]);
-  const [milestone, setMilestone] = useCachedState<string>("");
+  const { issues, isLoadingIssues, mutateList } = useIssues("getProjectIssues", getProjectIssues, [projectId]);
+  const [milestone, setMilestone] = useWorkspaceSetting(`project-milestone:${projectId}`, "");
   const { milestones } = useMilestones(projectId);
 
   const filteredIssues = useMemo(() => {
@@ -73,7 +74,7 @@ export default function ProjectIssues({ projectId, priorities, me }: ProjectIssu
         description="There are no issues in the project."
         actions={
           <ActionPanel>
-            <Action.Push
+            <WorkspacePush
               title="Create Issue"
               target={<CreateIssueForm projectId={projectId} priorities={priorities} me={me} />}
             />

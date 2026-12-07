@@ -17,7 +17,6 @@ import { useState } from "react";
 type IssueUpdateInput = Parameters<LinearClient["updateIssue"]>[1];
 
 import { IssueResult, IssueDetailResult, Attachment } from "../../api/getIssues";
-import { getLinearClient } from "../../api/linearClient";
 import { getErrorMessage } from "../../helpers/errors";
 import { getEstimateScale } from "../../helpers/estimates";
 import { priorityIcons } from "../../helpers/priorities";
@@ -31,6 +30,7 @@ import IssueCommentForm from "../IssueCommentForm";
 import IssueComments from "../IssueComments";
 import OpenInLinear from "../OpenInLinear";
 import SubIssues from "../SubIssues";
+import { useWorkspace, WorkspacePush } from "../WorkspaceContext";
 
 import CopyToClipboardSection from "./CopyToClipboardSection";
 import CycleSubmenu from "./CycleSubmenu";
@@ -73,9 +73,10 @@ export default function IssueActions({
   me,
   hideOpenInLinear,
 }: IssueActionsProps) {
+  const session = useWorkspace();
   const { pop } = useNavigation();
 
-  const { linearClient } = getLinearClient();
+  const { linearClient } = session;
 
   const isAssignedToMe = issue.assignee?.id === me?.id;
 
@@ -380,7 +381,7 @@ export default function IssueActions({
       {hideOpenInLinear ? null : <OpenInLinear title="Open Issue" url={issue.url} />}
 
       <ActionPanel.Section>
-        <Action.Push
+        <WorkspacePush
           title="Edit Issue"
           icon={Icon.Pencil}
           shortcut={Keyboard.Shortcut.Common.Edit}
@@ -514,7 +515,7 @@ export default function IssueActions({
       </ActionPanel.Section>
 
       <ActionPanel.Section>
-        <Action.Push
+        <WorkspacePush
           title="Show Sub-Issues"
           icon={Icon.List}
           target={<SubIssues issue={issue} mutateList={mutateList} />}
@@ -524,7 +525,7 @@ export default function IssueActions({
           }}
         />
 
-        <Action.Push
+        <WorkspacePush
           title="Break Issues into Sub-Issues"
           icon={Icon.Stars}
           target={<CreateSubIssues issue={issue} />}
@@ -535,7 +536,7 @@ export default function IssueActions({
         />
 
         {showAttachmentsAction ? (
-          <Action.Push
+          <WorkspacePush
             title="Show Issue Links"
             icon={Icon.Link}
             target={<IssueAttachments attachments={attachments ?? []} issue={issue} />}
@@ -546,7 +547,7 @@ export default function IssueActions({
           />
         ) : null}
 
-        <Action.Push
+        <WorkspacePush
           title="Add Attachments and Links"
           icon={Icon.NewDocument}
           target={<IssueAttachmentsForm issue={issue} />}
@@ -556,7 +557,7 @@ export default function IssueActions({
           }}
         />
 
-        <Action.Push
+        <WorkspacePush
           title="Add Comment"
           icon={Icon.Plus}
           target={<IssueCommentForm issue={issue} />}
@@ -566,7 +567,7 @@ export default function IssueActions({
           }}
         />
 
-        <Action.Push
+        <WorkspacePush
           title="Show Comments"
           icon={Icon.Bubble}
           target={<IssueComments issue={issue} />}

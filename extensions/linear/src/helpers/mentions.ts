@@ -29,10 +29,14 @@ type MentionUser = Pick<User, "id" | "name" | "displayName" | "email" | "title" 
  * A user row as Linear's own mention menu shows it: the name and the avatar, else initials. The
  * search still matches email, so typing one finds the person without the row repeating it.
  */
-export function toUserMentions<T extends MentionUser>(users: readonly T[], icon: (user: T) => string) {
+export function toUserMentions<T extends MentionUser>(
+  workspaceId: string,
+  users: readonly T[],
+  icon: (user: T) => string,
+) {
   return users.slice(0, 50).map((user) => ({
     title: user.displayName?.trim() || user.name || user.email,
-    uri: `linear://users/${user.id}`,
+    uri: mentionURI(workspaceId, "users", user.id),
     icon: icon(user),
   }));
 }
@@ -43,11 +47,15 @@ type MentionIssue = Pick<IssueResult, "id" | "identifier" | "title" | "state" | 
  * An issue row: its title, its identifier beside it, and its status as the icon in its state's
  * color. Project and assignee reach AI through the issue read, not the row.
  */
-export function toIssueMentions<T extends MentionIssue>(issues: readonly T[], icon: (issue: T) => string) {
+export function toIssueMentions<T extends MentionIssue>(
+  workspaceId: string,
+  issues: readonly T[],
+  icon: (issue: T) => string,
+) {
   return issues.slice(0, 50).map((issue) => ({
     title: issue.title,
     description: issue.identifier,
-    uri: `linear://issues/${issue.id}`,
+    uri: mentionURI(workspaceId, "issues", issue.id),
     icon: icon(issue),
   }));
 }
@@ -84,12 +92,13 @@ export function mergeMentionProjects<T extends { id: string }>(mine: readonly T[
 
 /** A project row: its name, its status, and its own icon in its own color, as Linear shows it. */
 export function toProjectMentions(
+  workspaceId: string,
   projects: readonly MentionProjectResult[],
   icon: (project: MentionProjectResult) => string,
 ) {
   return projects.slice(0, 50).map((project) => ({
     title: project.name,
-    uri: `linear://projects/${project.id}`,
+    uri: mentionURI(workspaceId, "projects", project.id),
     description: project.status?.name ?? "",
     icon: icon(project),
   }));
@@ -115,18 +124,35 @@ export function tintIconSvg(svg: string, color: string) {
 type ResourceKind = "users" | "issues" | "projects";
 type Readers = Record<ResourceKind, (id: string) => Promise<{ [key: string]: Plain }>>;
 
-export async function readMentionResource(uri: string, readers: Readers) {
-  const match =
-    /^linear:\/\/(users|issues|projects)\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/.exec(
-      uri,
-    );
+const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const scopedMention = new RegExp(`^linear://workspaces/(${uuid})/(users|issues|projects)/(${uuid})$`, "i");
+const legacyMention = new RegExp(`^linear://(users|issues|projects)/${uuid}$`, "i");
+
+export function mentionURI(workspaceId: string, kind: ResourceKind, id: string) {
+  return `linear://workspaces/${workspaceId}/${kind}/${id}`;
+}
+
+export function parseMentionURI(uri: string) {
+  const match = scopedMention.exec(uri);
+  if (legacyMention.test(uri)) throw new Error("This Linear mention has no workspace. Select the resource again.");
   if (!match) throw new Error("Invalid Linear resource URI.");
-  const kind = match[1] as ResourceKind;
-  const id = match[2].toLowerCase();
+  return {
+    workspaceId: match[1].toLowerCase(),
+    kind: match[2].toLowerCase() as ResourceKind,
+    id: match[3].toLowerCase(),
+  };
+}
+
+export async function readMentionResource(
+  uri: string,
+  readers: Readers,
+  connection?: { workspaceName: string; workspaceConnectionId: string },
+) {
+  const { kind, id, workspaceId } = parseMentionURI(uri);
   const data = await readers[kind](id);
   if (data.id !== id) throw new Error("This Linear resource is no longer available.");
   if (kind === "users" && (data.active !== true || data.app || data.archivedAt)) {
     throw new Error("This Linear user is no longer available.");
   }
-  return { text: JSON.stringify(data, null, 2), mimeType: "application/json" };
+  return { text: JSON.stringify({ ...data, workspaceId, ...connection }, null, 2), mimeType: "application/json" };
 }

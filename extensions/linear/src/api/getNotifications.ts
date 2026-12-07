@@ -1,8 +1,7 @@
 import { Organization, Comment, User, IssueNotification, ProjectUpdate, Project, ActorBot } from "@linear/sdk";
 
-import { getLinearClient } from "../api/linearClient";
-
 import { IssueFragment, IssueResult } from "./getIssues";
+import type { LinearClients } from "./linearClient";
 
 export type NotificationResult = Pick<
   IssueNotification,
@@ -27,15 +26,17 @@ export type NotificationResult = Pick<
 
 export type OrganizationResult = Pick<Organization, "urlKey">;
 
-export async function getNotifications() {
-  const { graphQLClient } = getLinearClient();
+export async function getNotificationPage(clients: LinearClients, after?: string) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
-    { notifications: { nodes: NotificationResult[] } } & { organization: OrganizationResult },
+    { notifications: { nodes: NotificationResult[]; pageInfo: { hasNextPage: boolean; endCursor?: string } } } & {
+      organization: OrganizationResult;
+    },
     Record<string, unknown>
   >(
     `
-      query {
-        notifications {
+      query NotificationsPage($after: String) {
+        notifications(first: 50, after: $after) {
           nodes {
             id
             type
@@ -72,13 +73,23 @@ export async function getNotifications() {
               }
             }
           }
+          pageInfo { hasNextPage endCursor }
         }
         organization {
           urlKey
         }
       }
     `,
+    { after },
   );
 
-  return { notifications: data?.notifications.nodes, urlKey: data?.organization.urlKey };
+  const pageInfo = data?.notifications.pageInfo;
+  return {
+    data: { notifications: data?.notifications.nodes, urlKey: data?.organization.urlKey },
+    cursor: pageInfo?.hasNextPage ? pageInfo.endCursor : undefined,
+  };
+}
+
+export async function getNotifications(clients: LinearClients) {
+  return (await getNotificationPage(clients)).data;
 }

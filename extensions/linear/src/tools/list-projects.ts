@@ -2,7 +2,6 @@ import { LinearClient, PaginationOrderBy } from "@linear/sdk";
 
 import {
   afterDate,
-  client,
   collect,
   isUuid,
   PageInput,
@@ -51,6 +50,8 @@ type Field =
   | "members"
   | "milestones";
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
@@ -69,11 +70,13 @@ interface Input extends PageInput {
 }
 const defaultFields: Field[] = ["id", "name", "summary", "description", "url", "priority", "createdAt", "updatedAt"];
 
-export default withLinear(async (input: Input) => {
-  const initiative = input.initiative ? await resolveInitiative(input.initiative) : undefined;
-  const team = input.team ? await resolveTeam(input.team) : undefined;
-  const member = input.member ? await resolveUser(input.member) : undefined;
-  const label = input.label ? await resolveProjectLabel(input.label) : undefined;
+const execute = withLinear({
+  references: { initiative: "initiatives", team: "teams", member: "users", label: "labels" },
+})(async (input: Input, session) => {
+  const initiative = input.initiative ? await resolveInitiative(session, input.initiative) : undefined;
+  const team = input.team ? await resolveTeam(session, input.team) : undefined;
+  const member = input.member ? await resolveUser(session, input.member) : undefined;
+  const label = input.label ? await resolveProjectLabel(session, input.label) : undefined;
   const createdAfter = afterDate(input.createdAt);
   const updatedAfter = afterDate(input.updatedAt);
   const filter: ProjectFilter = {
@@ -96,7 +99,7 @@ export default withLinear(async (input: Input) => {
   };
   const result = await collect(
     ({ first, after }) =>
-      client().projects({
+      session.linearClient.projects({
         first,
         after,
         filter,
@@ -132,3 +135,7 @@ export default withLinear(async (input: Input) => {
   );
   return { ...result, nodes };
 });
+
+export default function listProjects(input: Input) {
+  return execute(input);
+}

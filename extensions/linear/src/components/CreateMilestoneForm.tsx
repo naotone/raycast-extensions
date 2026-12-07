@@ -1,10 +1,12 @@
 import { Action, ActionPanel, Form, Toast, showToast, useNavigation } from "@raycast/api";
 import { useForm, FormValidation } from "@raycast/utils";
 
-import { getLinearClient } from "../api/linearClient";
 import { getErrorMessage } from "../helpers/errors";
 import { getProjectIcon } from "../helpers/projects";
 import useProjects from "../hooks/useProjects";
+import { useWorkspaceSetting } from "../hooks/useWorkspaceSetting";
+
+import { useWorkspace } from "./WorkspaceContext";
 
 export type CreateMilestoneValues = {
   projectId: string;
@@ -14,8 +16,10 @@ export type CreateMilestoneValues = {
 };
 
 export default function CreateMilestoneForm({ projectId }: { projectId?: string }) {
-  const { linearClient } = getLinearClient();
+  const session = useWorkspace();
+  const { linearClient } = session;
   const { pop } = useNavigation();
+  const [preferredProject, setPreferredProject] = useWorkspaceSetting("create-milestone-project", "");
 
   const { projects, isLoadingProjects } = useProjects();
 
@@ -32,6 +36,7 @@ export default function CreateMilestoneForm({ projectId }: { projectId?: string 
         });
 
         if (success) {
+          if (!projectId) setPreferredProject(values.projectId);
           toast.style = Toast.Style.Success;
           toast.title = `Created Milestone`;
 
@@ -56,7 +61,7 @@ export default function CreateMilestoneForm({ projectId }: { projectId?: string 
       name: FormValidation.Required,
     },
     initialValues: {
-      projectId: projectId,
+      projectId: projectId ?? preferredProject,
       name: "",
       description: "",
       targetDate: null,
@@ -72,7 +77,7 @@ export default function CreateMilestoneForm({ projectId }: { projectId?: string 
         </ActionPanel>
       }
     >
-      <Form.Dropdown title="Project" storeValue {...itemProps.projectId}>
+      <Form.Dropdown title="Project" {...itemProps.projectId}>
         {projects?.map((project) => (
           <Form.Dropdown.Item value={project.id} key={project.id} title={project.name} icon={getProjectIcon(project)} />
         ))}

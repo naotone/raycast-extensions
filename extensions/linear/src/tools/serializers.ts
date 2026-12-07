@@ -57,7 +57,7 @@ function day(value: unknown): string | undefined {
   return String(value);
 }
 
-function json(value: unknown): Plain {
+export function json(value: unknown): Plain {
   return value === undefined ? undefined : (JSON.parse(JSON.stringify(value)) as Plain);
 }
 

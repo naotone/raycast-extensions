@@ -26,6 +26,7 @@ import useTeams from "../hooks/useTeams";
 import useUsers from "../hooks/useUsers";
 
 import { CreateIssueValues } from "./CreateIssueForm";
+import { useWorkspace } from "./WorkspaceContext";
 
 type EditIssueFormProps = {
   issue: IssueResult;
@@ -36,6 +37,7 @@ type EditIssueFormProps = {
 };
 
 export default function EditIssueForm(props: EditIssueFormProps) {
+  const session = useWorkspace();
   const { pop } = useNavigation();
 
   const { issue, isLoadingIssue, mutateDetail } = useIssueDetail(props.issue);
@@ -68,7 +70,7 @@ export default function EditIssueForm(props: EditIssueFormProps) {
           priority: parseInt(values.priority),
         };
 
-        const { success } = await updateIssue(issue.id, payload);
+        const { success } = await updateIssue(session, issue.id, payload);
 
         if (success) {
           toast.style = Toast.Style.Success;
@@ -126,7 +128,7 @@ export default function EditIssueForm(props: EditIssueFormProps) {
   const { states } = useStates(values.teamId, { execute });
   const { labels } = useLabels(values.teamId, { execute });
   const { cycles } = useCycles(values.teamId, { execute });
-  const { issues } = useIssues(getLastCreatedIssues, [], { execute });
+  const { issues } = useIssues("getLastCreatedIssues", getLastCreatedIssues, [], { execute });
   const { projects } = useProjects(values.teamId, { execute });
   const { milestones } = useMilestones(values.projectId, { execute: !!values.projectId });
 
@@ -296,7 +298,7 @@ export default function EditIssueForm(props: EditIssueFormProps) {
       ) : null}
 
       {hasMilestones ? (
-        <Form.Dropdown title="Milestone" storeValue {...itemProps.milestoneId}>
+        <Form.Dropdown title="Milestone" {...itemProps.milestoneId}>
           <Form.Dropdown.Item title="No Milestone" value="" icon={{ source: "linear-icons/no-milestone.svg" }} />
 
           {milestones.map((milestone) => {

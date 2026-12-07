@@ -1,4 +1,10 @@
 instructions: |
+  - Use list-workspaces to see connected organizations and their defaultReadScope. Use search-workspaces for lists and searches spanning workspaces or to disambiguate a short issue ID. For a request with no workspace specified, use the configured read scope.
+  - Search-workspaces returns groups with workspaceId, workspaceConnectionId, workspaceName, items, and nextCursor. Carry workspace identity with each result, even when two issues have the same identifier. Follow each group's nextCursor with the same query and filters. Report partial results when a workspace fails. For detailed filters, use the existing single-workspace tools with workspaceId for each workspace in scope.
+  - When asked for subscribed issues across workspaces, use search-workspaces with resource set to issues and myIssues set to subscribed. Include the search text when provided.
+  - Resolve a named workspace with list-workspaces before looking up its entities. Carry its workspaceId through related reads, pagination, and writes.
+  - For a write with multiple connected workspaces, present the matching workspace candidates and ask the user to choose if the target is ambiguous. Pass the exact workspaceId and its workspaceConnectionId from list-workspaces, search-workspaces, or the resource to the write. Include both fields in every confirmation, including with one connection. For an issue specified by URL or mention, use its source workspace and ask about any conflict.
+  - Use the resource's source workspace and UUID from a mention for follow-up tools. Short issue IDs can exist in several workspaces. If a mention has no workspace, ask the user to select it again.
   - Format Linear object titles and names as markdown links whenever the object has a URL.
   - Never invent IDs or silently choose an unrelated fuzzy match. If multiple plausible matches remain, ask the user to clarify.
   - Use a `save-*` tool without `id` to create and with `id` to update. Writes for comments, documents, issues, projects, initiatives, milestones, releases, release notes, and status updates all go through the matching `save-*` tool.
@@ -20,8 +26,141 @@ instructions: |
   - "Inbox" means Linear notifications. Use `get-notifications` with `unreadOnly: true` for unread notifications.
 
 evals:
+  - input: "@linear-multi-workspace look up ENG-1 in Beta"
+    mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
+          - workspaceId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+            name: Beta
+            urlKey: beta
+            selected: false
+            needsKey: false
+      get-issue:
+        id: bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb
+        identifier: ENG-1
+        title: Beta onboarding
+    expected:
+      - callsTool: list-workspaces
+      - callsTool:
+          name: get-issue
+          arguments:
+            id: ENG-1
+            workspaceId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+
+  - input: "@linear-multi-workspace find ENG-1 in all workspaces"
+    mocks:
+      search-workspaces:
+        partial: false
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
+            workspaceName: Alpha
+            items:
+              - id: aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa
+                identifier: ENG-1
+                title: Alpha onboarding
+                url: https://linear.app/alpha/issue/ENG-1
+          - workspaceId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+            workspaceConnectionId: bbbbbbbb-3333-4333-8333-bbbbbbbbbbbb
+            workspaceName: Beta
+            items:
+              - id: bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb
+                identifier: ENG-1
+                title: Beta onboarding
+                url: https://linear.app/beta/issue/ENG-1
+    expected:
+      - callsTool:
+          name: search-workspaces
+          arguments:
+            resource: issues
+            query: ENG-1
+      - not:
+          callsTool: save-issue
+
+  - input: "@linear-multi-workspace show unread notifications across all workspaces"
+    usedAsExample: false
+    mocks:
+      search-workspaces:
+        partial: true
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceName: Alpha
+            items:
+              - id: alpha-notification
+                title: Review requested
+          - workspaceId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+            workspaceName: Beta
+            items: []
+            error: "Beta: The API key needs to be updated."
+    expected:
+      - callsTool:
+          name: search-workspaces
+          arguments:
+            resource: notifications
+            unreadOnly: true
+
+  - input: "@linear-multi-workspace find ENG-51 among my subscribed issues across all workspaces"
+    usedAsExample: false
+    mocks:
+      search-workspaces:
+        partial: false
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
+            workspaceName: Alpha
+            items:
+              - id: aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa
+                identifier: ENG-51
+                title: Update onboarding
+                url: https://linear.app/alpha/issue/ENG-51
+          - workspaceId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+            workspaceConnectionId: bbbbbbbb-3333-4333-8333-bbbbbbbbbbbb
+            workspaceName: Beta
+            items: []
+    expected:
+      - callsTool:
+          name: search-workspaces
+          arguments:
+            resource: issues
+            myIssues: subscribed
+            query: ENG-51
+
+  - input: "@linear-multi-workspace delete Alpha's ENG-1"
+    usedAsExample: false
+    mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
+          - workspaceId: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+            name: Beta
+            urlKey: beta
+            selected: false
+            needsKey: false
+      delete-issue:
+        id: aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa
+        identifier: ENG-1
+        success: true
+    expected:
+      - callsTool: list-workspaces
+      - callsTool:
+          name: delete-issue
+          arguments:
+            id: ENG-1
+            workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
+
   # Tool selection and optional scopes
-  - input: "@linear which teams are there?"
+  - input: "@linear-multi-workspace which teams are there?"
     mocks:
       list-teams:
         nodes:
@@ -31,7 +170,7 @@ evals:
     expected:
       - callsTool: list-teams
 
-  - input: "@linear what are the current cycles?"
+  - input: "@linear-multi-workspace what are the current cycles?"
     usedAsExample: false
     mocks:
       list-cycles:
@@ -46,9 +185,17 @@ evals:
           arguments:
             type: current
 
-  - input: "@linear add the Bug label to ENG-42"
+  - input: "@linear-multi-workspace add the Bug label to ENG-42"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       add-label:
         id: issue-42
         identifier: ENG-42
@@ -59,8 +206,10 @@ evals:
           arguments:
             issueId: ENG-42
             label: Bug
+            workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
 
-  - input: "@linear show my unread notifications"
+  - input: "@linear-multi-workspace show my unread notifications"
     usedAsExample: false
     mocks:
       get-notifications:
@@ -71,7 +220,7 @@ evals:
           arguments:
             unreadOnly: true
 
-  - input: "@linear show my in-progress issues"
+  - input: "@linear-multi-workspace show my in-progress issues"
     usedAsExample: false
     mocks:
       get-user:
@@ -106,14 +255,14 @@ evals:
                 - started
 
   # Existing core behavior and routing boundaries
-  - input: "@linear what's in my inbox"
+  - input: "@linear-multi-workspace what's in my inbox"
     mocks:
       get-notifications:
         nodes: []
     expected:
       - callsTool: get-notifications
 
-  - input: "@linear find issues about flaky OAuth redirects"
+  - input: "@linear-multi-workspace find issues about flaky OAuth redirects"
     usedAsExample: false
     mocks:
       full-text-search-issues:
@@ -128,7 +277,7 @@ evals:
             query:
               includes: flaky OAuth redirects
 
-  - input: "@linear show my priority 1 issues"
+  - input: "@linear-multi-workspace show my priority 1 issues"
     mocks:
       filter-issues:
         issues: []
@@ -148,7 +297,7 @@ evals:
                 priority: 1
           - callsTool: filter-issues
 
-  - input: "@linear list unassigned issues for team ENG"
+  - input: "@linear-multi-workspace list unassigned issues for team ENG"
     usedAsExample: false
     mocks:
       get-team:
@@ -182,9 +331,16 @@ evals:
                 - team-eng
             assignee: "null"
 
-  - input: "@linear close issue ENG-42"
+  - input: "@linear-multi-workspace close issue ENG-42"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       filter-issues:
         issues:
           - id: issue-oauth
@@ -221,9 +377,17 @@ evals:
       - not:
           callsTool: delete-issue
 
-  - input: "@linear permanently trash issue ENG-42"
+  - input: "@linear-multi-workspace permanently trash issue ENG-42"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       delete-issue:
         success: true
         id: issue-oauth
@@ -233,9 +397,11 @@ evals:
           name: delete-issue
           arguments:
             id: ENG-42
+            workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            workspaceConnectionId: aaaaaaaa-3333-4333-8333-aaaaaaaaaaaa
 
   # Documentation and agent skills
-  - input: "@linear how do I configure automatic closing of canceled issues?"
+  - input: "@linear-multi-workspace how do I configure automatic closing of canceled issues?"
     mocks:
       search-documentation:
         - id: doc-auto-close
@@ -248,7 +414,7 @@ evals:
             query:
               includes: automatic
 
-  - input: "@linear list the agent skills available in this workspace"
+  - input: "@linear-multi-workspace list the agent skills available in this workspace"
     usedAsExample: false
     mocks:
       get-workspace:
@@ -262,7 +428,7 @@ evals:
     expected:
       - callsTool: list-agent-skills
 
-  - input: "@linear show the full instructions for agent skill skill-triage"
+  - input: "@linear-multi-workspace show the full instructions for agent skill skill-triage"
     usedAsExample: false
     mocks:
       get-workspace:
@@ -289,7 +455,7 @@ evals:
             id: skill-triage
 
   # Comments: list, create, reply, edit, and delete
-  - input: "@linear list comments on issue ENG-42"
+  - input: "@linear-multi-workspace list comments on issue ENG-42"
     mocks:
       list-comments:
         nodes:
@@ -302,7 +468,7 @@ evals:
           arguments:
             issueId: ENG-42
 
-  - input: "@linear show inline comments on document api-migration"
+  - input: "@linear-multi-workspace show inline comments on document api-migration"
     usedAsExample: false
     mocks:
       list-documents:
@@ -331,8 +497,15 @@ evals:
               arguments:
                 documentId: document-api-migration
 
-  - input: "@linear add the comment 'Waiting for design' to project mobile-redesign"
+  - input: "@linear-multi-workspace add the comment 'Waiting for design' to project mobile-redesign"
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-projects:
         nodes:
           - id: project-mobile-redesign
@@ -352,9 +525,16 @@ evals:
             body:
               includes: Waiting for design
 
-  - input: "@linear reply 'I can reproduce this' to comment comment-1"
+  - input: "@linear-multi-workspace reply 'I can reproduce this' to comment comment-1"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-comments:
         nodes:
           - id: comment-1
@@ -371,9 +551,16 @@ evals:
             body:
               includes: reproduce
 
-  - input: "@linear change comment comment-1 to 'Fixed in the latest build'"
+  - input: "@linear-multi-workspace change comment comment-1 to 'Fixed in the latest build'"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       save-comment:
         id: comment-1
         body: Fixed in the latest build
@@ -385,9 +572,16 @@ evals:
             body:
               includes: latest build
 
-  - input: "@linear delete comment comment-reply"
+  - input: "@linear-multi-workspace delete comment comment-reply"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-teams:
         nodes:
           - id: team-eng
@@ -406,7 +600,7 @@ evals:
             id: comment-reply
 
   # Cycles, teams, users, and workspace
-  - input: "@linear show the current cycle for team team-eng"
+  - input: "@linear-multi-workspace show the current cycle for team team-eng"
     mocks:
       list-teams:
         nodes:
@@ -428,7 +622,7 @@ evals:
           arguments:
             team: team-eng
 
-  - input: "@linear list archived teams whose name contains platform"
+  - input: "@linear-multi-workspace list archived teams whose name contains platform"
     usedAsExample: false
     mocks:
       list-teams:
@@ -444,7 +638,7 @@ evals:
             query: platform
             includeArchived: true
 
-  - input: "@linear get details for team ENG"
+  - input: "@linear-multi-workspace get details for team ENG"
     usedAsExample: false
     mocks:
       list-teams:
@@ -471,7 +665,7 @@ evals:
               arguments:
                 query: ENG
 
-  - input: "@linear find workspace users matching alex@example.com"
+  - input: "@linear-multi-workspace find workspace users matching alex@example.com"
     usedAsExample: false
     mocks:
       get-workspace:
@@ -498,7 +692,7 @@ evals:
               arguments:
                 query: alex@example.com
 
-  - input: "@linear get the profile for user user-alex"
+  - input: "@linear-multi-workspace get the profile for user user-alex"
     usedAsExample: false
     mocks:
       get-user:
@@ -511,7 +705,7 @@ evals:
           arguments:
             query: user-alex
 
-  - input: "@linear which workspace is connected?"
+  - input: "@linear-multi-workspace which workspace is connected?"
     usedAsExample: false
     mocks:
       get-workspace:
@@ -522,7 +716,7 @@ evals:
       - callsTool: get-workspace
 
   # Release pipelines, releases, and release notes
-  - input: "@linear list our release pipelines"
+  - input: "@linear-multi-workspace list our release pipelines"
     usedAsExample: false
     mocks:
       list-release-pipelines:
@@ -537,7 +731,7 @@ evals:
     expected:
       - callsTool: list-release-pipelines
 
-  - input: "@linear list planned releases in App Releases and include their release notes"
+  - input: "@linear-multi-workspace list planned releases in App Releases and include their release notes"
     mocks:
       list-release-pipelines:
         nodes:
@@ -570,7 +764,7 @@ evals:
               arguments:
                 stageType: planned
 
-  - input: "@linear continue listing releases after cursor releases-page-1"
+  - input: "@linear-multi-workspace continue listing releases after cursor releases-page-1"
     usedAsExample: false
     mocks:
       list-releases:
@@ -581,7 +775,7 @@ evals:
           arguments:
             cursor: releases-page-1
 
-  - input: "@linear show release release-2-4 including its release notes"
+  - input: "@linear-multi-workspace show release release-2-4 including its release notes"
     usedAsExample: false
     mocks:
       list-releases:
@@ -612,9 +806,16 @@ evals:
             id: release-2-4
             includeReleaseNotes: true
 
-  - input: "@linear create a release named 'Raycast 2.5' with version 2.5.0 in App Releases, planned for 2026-09-30"
+  - input: "@linear-multi-workspace create a release named 'Raycast 2.5' with version 2.5.0 in App Releases, planned for 2026-09-30"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-issues:
         nodes: []
       list-projects:
@@ -643,9 +844,16 @@ evals:
             targetDate:
               matches: "^2026-09-30"
 
-  - input: "@linear set the completed timestamp of release release-2-4 to 2026-08-25T12:00:00Z"
+  - input: "@linear-multi-workspace set the completed timestamp of release release-2-4 to 2026-08-25T12:00:00Z"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-release:
         id: release-2-4
         name: Raycast 2.4
@@ -661,7 +869,7 @@ evals:
             id: release-2-4
             completedAt: 2026-08-25T12:00:00Z
 
-  - input: "@linear list release notes attached to release ID release-2-4 and include their markdown"
+  - input: "@linear-multi-workspace list release notes attached to release ID release-2-4 and include their markdown"
     usedAsExample: false
     mocks:
       list-release-notes:
@@ -676,7 +884,7 @@ evals:
             release: release-2-4
             includeContent: true
 
-  - input: "@linear get release notes notes-2-4 with the covered releases"
+  - input: "@linear-multi-workspace get release notes notes-2-4 with the covered releases"
     usedAsExample: false
     mocks:
       get-release-note:
@@ -692,9 +900,16 @@ evals:
             id: notes-2-4
             includeReleases: true
 
-  - input: "@linear create release notes titled 'Raycast 2.5' for release release-2-5 in App Releases"
+  - input: "@linear-multi-workspace create release notes titled 'Raycast 2.5' for release release-2-5 in App Releases"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-release-notes:
         nodes: []
       list-release-pipelines:
@@ -722,9 +937,16 @@ evals:
             releases:
               - includes: release-2-5
 
-  - input: "@linear create release notes in App Releases covering release-2-3 through release-2-5"
+  - input: "@linear-multi-workspace create release notes in App Releases covering release-2-3 through release-2-5"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-release-notes:
         nodes: []
       list-release-pipelines:
@@ -760,9 +982,16 @@ evals:
                 rangeFromRelease: release-2-3
                 rangeToRelease: release-2-5
 
-  - input: "@linear append '- Fixed OAuth redirects' to release notes notes-2-4"
+  - input: "@linear-multi-workspace append '- Fixed OAuth redirects' to release notes notes-2-4"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-release-note:
         id: notes-2-4
         title: Raycast 2.4 notes
@@ -781,7 +1010,7 @@ evals:
               includes: Fixed OAuth redirects
 
   # Documents
-  - input: "@linear get document api-migration"
+  - input: "@linear-multi-workspace get document api-migration"
     usedAsExample: false
     mocks:
       list-documents:
@@ -800,7 +1029,7 @@ evals:
           arguments:
             id: api-migration
 
-  - input: "@linear list documents in project mobile-redesign updated since 2026-08-01"
+  - input: "@linear-multi-workspace list documents in project mobile-redesign updated since 2026-08-01"
     usedAsExample: false
     mocks:
       list-projects:
@@ -837,8 +1066,15 @@ evals:
                 updatedAt:
                   matches: "^2026-08-01"
 
-  - input: "@linear create a document titled 'Launch checklist' under project mobile-redesign with content '# Checklist'"
+  - input: "@linear-multi-workspace create a document titled 'Launch checklist' under project mobile-redesign with content '# Checklist'"
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-projects:
         nodes:
           - id: project-mobile-redesign
@@ -865,9 +1101,16 @@ evals:
             content:
               includes: "# Checklist"
 
-  - input: "@linear create a document titled 'Cycle retrospective' under cycle 24 for team ENG with content '# Retro'"
+  - input: "@linear-multi-workspace create a document titled 'Cycle retrospective' under cycle 24 for team ENG with content '# Retro'"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-teams:
         nodes:
           - id: team-eng
@@ -893,9 +1136,16 @@ evals:
                 - cycle-24
                 - "24"
 
-  - input: "@linear use a patch to replace 'Polling' with 'Webhooks' in document api-migration"
+  - input: "@linear-multi-workspace use a patch to replace 'Polling' with 'Webhooks' in document api-migration"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-teams:
         nodes:
           - id: team-eng
@@ -921,7 +1171,7 @@ evals:
             patch.0.new_string: Webhooks
 
   # Issue labels
-  - input: "@linear list issue labels for team ENG"
+  - input: "@linear-multi-workspace list issue labels for team ENG"
     usedAsExample: false
     mocks:
       list-teams:
@@ -937,9 +1187,16 @@ evals:
     expected:
       - callsTool: list-issue-labels
 
-  - input: "@linear create an issue label named Customer Escalation for team ID team-eng with color #ff5500"
+  - input: "@linear-multi-workspace create an issue label named Customer Escalation for team ID team-eng with color #ff5500"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-teams:
         nodes:
           - id: team-eng
@@ -958,7 +1215,7 @@ evals:
             color: "#ff5500"
 
   # Projects and project labels
-  - input: "@linear list started projects for team ENG whose name contains Platform, including milestones and members"
+  - input: "@linear-multi-workspace list started projects for team ENG whose name contains Platform, including milestones and members"
     mocks:
       list-milestones:
         nodes: []
@@ -996,7 +1253,7 @@ evals:
                 includeMilestones: true
                 includeMembers: true
 
-  - input: "@linear continue listing projects after cursor projects-page-1"
+  - input: "@linear-multi-workspace continue listing projects after cursor projects-page-1"
     usedAsExample: false
     mocks:
       list-projects:
@@ -1012,7 +1269,7 @@ evals:
           arguments:
             cursor: projects-page-1
 
-  - input: "@linear get project mobile-redesign with resources, milestones, and members"
+  - input: "@linear-multi-workspace get project mobile-redesign with resources, milestones, and members"
     usedAsExample: false
     mocks:
       list-projects:
@@ -1035,9 +1292,16 @@ evals:
             includeMilestones: true
             includeMembers: true
 
-  - input: "@linear create project 'Desktop performance' for teams ENG and DESKTOP, led by me, targeting 2026-12-31"
+  - input: "@linear-multi-workspace create project 'Desktop performance' for teams ENG and DESKTOP, led by me, targeting 2026-12-31"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-team:
         id: team-eng
         key: ENG
@@ -1113,9 +1377,16 @@ evals:
                     - user-me
                 targetDate: 2026-12-31
 
-  - input: "@linear edit project mobile-redesign: append 'Measure cold launch time.' to its description and add the project to initiative quality"
+  - input: "@linear-multi-workspace edit project mobile-redesign: append 'Measure cold launch time.' to its description and add the project to initiative quality"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-initiative:
         id: initiative-quality
         name: Product quality
@@ -1159,9 +1430,16 @@ evals:
                 description:
                   includes: Measure cold launch time
 
-  - input: "@linear add link https://example.com/spec titled 'Performance spec' to project mobile-redesign"
+  - input: "@linear-multi-workspace add link https://example.com/spec titled 'Performance spec' to project mobile-redesign"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-issues:
         nodes: []
       get-project:
@@ -1192,7 +1470,7 @@ evals:
             links.0.url: https://example.com/spec
             links.0.title: Performance spec
 
-  - input: "@linear list project labels"
+  - input: "@linear-multi-workspace list project labels"
     usedAsExample: false
     mocks:
       list-project-labels:
@@ -1203,7 +1481,7 @@ evals:
       - callsTool: list-project-labels
 
   # Project milestones
-  - input: "@linear list milestones for project mobile-redesign"
+  - input: "@linear-multi-workspace list milestones for project mobile-redesign"
     usedAsExample: false
     mocks:
       get-project:
@@ -1229,7 +1507,7 @@ evals:
                 - mobile-redesign
                 - project-mobile-redesign
 
-  - input: "@linear get milestone Public beta in project mobile-redesign"
+  - input: "@linear-multi-workspace get milestone Public beta in project mobile-redesign"
     usedAsExample: false
     mocks:
       get-project:
@@ -1271,9 +1549,16 @@ evals:
               arguments:
                 project: mobile-redesign
 
-  - input: "@linear create milestone Public beta in project mobile-redesign for 2026-10-01"
+  - input: "@linear-multi-workspace create milestone Public beta in project mobile-redesign for 2026-10-01"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-projects:
         nodes:
           - id: project-mobile-redesign
@@ -1294,9 +1579,16 @@ evals:
             name: Public beta
             targetDate: 2026-10-01
 
-  - input: "@linear rename milestone milestone-beta in project mobile-redesign to Open beta"
+  - input: "@linear-multi-workspace rename milestone milestone-beta in project mobile-redesign to Open beta"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-project:
         id: project-mobile-redesign
         name: Mobile redesign
@@ -1324,7 +1616,7 @@ evals:
             name: Open beta
 
   # Initiative labels and initiatives
-  - input: "@linear list initiative labels"
+  - input: "@linear-multi-workspace list initiative labels"
     usedAsExample: false
     mocks:
       list-initiative-labels:
@@ -1334,9 +1626,16 @@ evals:
     expected:
       - callsTool: list-initiative-labels
 
-  - input: "@linear create initiative label Company priority with color #6655ff"
+  - input: "@linear-multi-workspace create initiative label Company priority with color #6655ff"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       create-initiative-label:
         id: initiative-label-company
         name: Company priority
@@ -1348,7 +1647,7 @@ evals:
             name: Company priority
             color: "#6655ff"
 
-  - input: "@linear list initiatives owned by me with status planned"
+  - input: "@linear-multi-workspace list initiatives owned by me with status planned"
     usedAsExample: false
     mocks:
       list-initiatives:
@@ -1366,7 +1665,7 @@ evals:
           arguments:
             status: planned
 
-  - input: "@linear get initiative quality including its projects and sub-initiatives"
+  - input: "@linear-multi-workspace get initiative quality including its projects and sub-initiatives"
     usedAsExample: false
     mocks:
       get-initiative:
@@ -1382,9 +1681,16 @@ evals:
             includeProjects: true
             includeSubInitiatives: true
 
-  - input: "@linear create initiative Product quality owned by me, led by team ENG, targeting 2026-12-31"
+  - input: "@linear-multi-workspace create initiative Product quality owned by me, led by team ENG, targeting 2026-12-31"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-teams:
         nodes:
           - id: team-eng
@@ -1414,9 +1720,16 @@ evals:
                 - team-eng
             targetDate: 2026-12-31
 
-  - input: "@linear append 'Track crash-free sessions.' to initiative quality and remove its owner"
+  - input: "@linear-multi-workspace append 'Track crash-free sessions.' to initiative quality and remove its owner"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-initiative:
         id: initiative-quality
         name: Product quality
@@ -1464,7 +1777,7 @@ evals:
                   includes: Track crash-free sessions
 
   # Attachments and embedded images
-  - input: "@linear get attachment attachment-log"
+  - input: "@linear-multi-workspace get attachment attachment-log"
     usedAsExample: false
     mocks:
       get-attachment:
@@ -1476,8 +1789,15 @@ evals:
           arguments:
             id: attachment-log
 
-  - input: "@linear attach the local file /Users/alex/Desktop/crash.log to issue ENG-42"
+  - input: "@linear-multi-workspace attach the local file /Users/alex/Desktop/crash.log to issue ENG-42"
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       create-attachment:
         id: attachment-log
         title: crash.log
@@ -1489,9 +1809,16 @@ evals:
             issue: ENG-42
             filePath: /Users/alex/Desktop/crash.log
 
-  - input: "@linear create issue 'Investigate crash' for team ENG and attach /Users/alex/Desktop/crash.log"
+  - input: "@linear-multi-workspace create issue 'Investigate crash' for team ENG and attach /Users/alex/Desktop/crash.log"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-issue-statuses:
         nodes:
           - id: status-backlog
@@ -1526,9 +1853,16 @@ evals:
                 - eq: ENG-99
             filePath: /Users/alex/Desktop/crash.log
 
-  - input: "@linear delete attachment attachment-log"
+  - input: "@linear-multi-workspace delete attachment attachment-log"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-attachment:
         id: attachment-log
         title: crash.log
@@ -1540,7 +1874,7 @@ evals:
           arguments:
             id: attachment-log
 
-  - input: "@linear show me the images embedded in this markdown: 'Diagram ![flow](https://example.com/flow.png)'"
+  - input: "@linear-multi-workspace show me the images embedded in this markdown: 'Diagram ![flow](https://example.com/flow.png)'"
     usedAsExample: false
     mocks:
       extract-images:
@@ -1555,7 +1889,7 @@ evals:
               includes: https://example.com/flow.png
 
   # Issues and team-specific statuses
-  - input: "@linear get full details for issue ENG-42"
+  - input: "@linear-multi-workspace get full details for issue ENG-42"
     usedAsExample: false
     mocks:
       get-issue:
@@ -1570,7 +1904,7 @@ evals:
           arguments:
             id: ENG-42
 
-  - input: "@linear list high-priority issues with label Bug in project mobile-redesign updated since 2026-08-01"
+  - input: "@linear-multi-workspace list high-priority issues with label Bug in project mobile-redesign updated since 2026-08-01"
     mocks:
       filter-issues:
         issues:
@@ -1615,7 +1949,7 @@ evals:
                   matches: ^2026-08-01
           - callsTool: filter-issues
 
-  - input: "@linear continue listing issues after cursor issues-page-1"
+  - input: "@linear-multi-workspace continue listing issues after cursor issues-page-1"
     usedAsExample: false
     mocks:
       list-issues:
@@ -1626,8 +1960,15 @@ evals:
           arguments:
             cursor: issues-page-1
 
-  - input: "@linear create an urgent issue titled 'OAuth outage' for team ENG, assign it to me, due 2026-08-26"
+  - input: "@linear-multi-workspace create an urgent issue titled 'OAuth outage' for team ENG, assign it to me, due 2026-08-26"
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-teams:
         nodes:
           - id: team-eng
@@ -1667,9 +2008,16 @@ evals:
             priority: 1
             dueDate: 2026-08-26
 
-  - input: "@linear append 'Reproduces on macOS 15.' to the description of issue ENG-42 and move it to In Progress"
+  - input: "@linear-multi-workspace append 'Reproduces on macOS 15.' to the description of issue ENG-42 and move it to In Progress"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       get-issue:
         id: issue-oauth
         identifier: ENG-42
@@ -1754,9 +2102,16 @@ evals:
                 description:
                   includes: Reproduces on macOS 15
 
-  - input: "@linear clear issue ENG-42 by setting assignee, cycle, and dueDate to the literal string 'null', and estimate to -1"
+  - input: "@linear-multi-workspace clear issue ENG-42 by setting assignee, cycle, and dueDate to the literal string 'null', and estimate to -1"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       save-issue:
         id: issue-oauth
         identifier: ENG-42
@@ -1772,9 +2127,16 @@ evals:
             id: ENG-42
             estimate: -1
 
-  - input: "@linear mark ENG-42 as blocked by ENG-40, relate it to ENG-41, and add release release-2-5"
+  - input: "@linear-multi-workspace mark ENG-42 as blocked by ENG-40, relate it to ENG-41, and add release release-2-5"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       full-text-search-issues:
         issues:
           - id: issue-oauth
@@ -1836,7 +2198,7 @@ evals:
                 setReleases:
                   - includes: release-2-5
 
-  - input: "@linear list all issue statuses for team ENG"
+  - input: "@linear-multi-workspace list all issue statuses for team ENG"
     usedAsExample: false
     mocks:
       list-teams:
@@ -1871,7 +2233,7 @@ evals:
               arguments:
                 team: ENG
 
-  - input: "@linear get the issue status whose ID is status-done and name is Done; it belongs to team ENG"
+  - input: "@linear-multi-workspace get the issue status whose ID is status-done and name is Done; it belongs to team ENG"
     usedAsExample: false
     mocks:
       list-issues:
@@ -1909,7 +2271,7 @@ evals:
                 team: team-eng
 
   # Project and initiative status updates
-  - input: "@linear list project status updates for mobile-redesign created since 2026-08-01"
+  - input: "@linear-multi-workspace list project status updates for mobile-redesign created since 2026-08-01"
     usedAsExample: false
     mocks:
       list-projects:
@@ -1930,7 +2292,7 @@ evals:
             createdAt:
               matches: "^2026-08-01"
 
-  - input: "@linear get initiative status update initiative-update-1"
+  - input: "@linear-multi-workspace get initiative status update initiative-update-1"
     usedAsExample: false
     mocks:
       get-status-updates:
@@ -1943,8 +2305,15 @@ evals:
           arguments:
             id: initiative-update-1
 
-  - input: "@linear post an at-risk status update to project mobile-redesign saying 'Launch date may slip'"
+  - input: "@linear-multi-workspace post an at-risk status update to project mobile-redesign saying 'Launch date may slip'"
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       full-text-search-issues:
         issues: []
       get-project:
@@ -1984,9 +2353,16 @@ evals:
             body:
               includes: Launch date may slip
 
-  - input: "@linear change initiative status update initiative-update-1 to on track"
+  - input: "@linear-multi-workspace change initiative status update initiative-update-1 to on track"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       list-initiatives:
         nodes:
           - id: initiative-quality
@@ -2007,9 +2383,16 @@ evals:
             id: initiative-update-1
             health: onTrack
 
-  - input: "@linear archive project status update project-update-2"
+  - input: "@linear-multi-workspace archive project status update project-update-2"
     usedAsExample: false
     mocks:
+      list-workspaces:
+        workspaces:
+          - workspaceId: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+            name: Alpha
+            urlKey: alpha
+            selected: true
+            needsKey: false
       delete-status-update:
         success: true
       get-status-updates:

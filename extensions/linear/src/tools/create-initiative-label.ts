@@ -1,11 +1,21 @@
-import { client, resolveInitiativeLabel } from "./linearUtils";
+import { resolveInitiativeLabel } from "./linearUtils";
 import { serializeLabel } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = { name: string; description?: string; color?: string; parent?: string; isGroup?: boolean };
-export default withLinear(async (input: Input) => {
-  const parentId = input.parent ? (await resolveInitiativeLabel(input.parent)).id : undefined;
-  const result = await client().createInitiativeLabel({
+interface Input {
+  /** Linear organization ID from list-workspaces. Required when multiple workspaces are connected. */
+  workspaceId?: string;
+  /** Connection ID from list-workspaces, search-workspaces, or the resource. */
+  workspaceConnectionId?: string;
+  name: string;
+  description?: string;
+  color?: string;
+  parent?: string;
+  isGroup?: boolean;
+}
+const execute = withLinear({ write: true, references: { parent: "labels" } })(async (input: Input, session) => {
+  const parentId = input.parent ? (await resolveInitiativeLabel(session, input.parent)).id : undefined;
+  const result = await session.linearClient.createInitiativeLabel({
     name: input.name,
     description: input.description,
     color: input.color,
@@ -17,3 +27,7 @@ export default withLinear(async (input: Input) => {
   if (!label) throw new Error("Failed to create initiative label.");
   return serializeLabel(label);
 });
+
+export default function createInitiativeLabel(input: Input) {
+  return execute(input);
+}

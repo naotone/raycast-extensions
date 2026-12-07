@@ -4,6 +4,7 @@ import { format } from "date-fns";
 import { Attachment, IssueResult } from "../api/getIssues";
 
 import { IssueAttachmentsForm } from "./IssueAttachmentsForm";
+import { WorkspacePush } from "./WorkspaceContext";
 
 type IssueAttachmentProps = {
   attachments: Attachment[];
@@ -31,7 +32,7 @@ export default function IssueAttachments({ attachments, issue }: IssueAttachment
             actions={
               <ActionPanel>
                 <Action.OpenInBrowser url={attachment.url} />
-                <Action.Push
+                <WorkspacePush
                   title="Add Attachments and Links"
                   icon={Icon.NewDocument}
                   target={<IssueAttachmentsForm {...{ issue }} />}

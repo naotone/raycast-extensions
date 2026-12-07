@@ -2,9 +2,9 @@ import { Action, ActionPanel, Keyboard } from "@raycast/api";
 import { useState } from "react";
 
 import { IssueResult } from "../../api/getIssues";
-import { getLinearClient } from "../../api/linearClient";
 import { formatCycle, FormattedCycle, getCycleOptions } from "../../helpers/cycles";
 import useCycles from "../../hooks/useCycles";
+import { useWorkspace } from "../WorkspaceContext";
 
 import { UpdateIssueParams } from "./IssueActions";
 
@@ -15,7 +15,8 @@ export default function CycleSubmenus({
   issue: IssueResult;
   updateIssue: (params: UpdateIssueParams) => void;
 }) {
-  const { linearClient } = getLinearClient();
+  const session = useWorkspace();
+  const { linearClient } = session;
 
   const [load, setLoad] = useState(false);
   const { cycles, isLoadingCycles } = useCycles(issue.team.id, { execute: load });

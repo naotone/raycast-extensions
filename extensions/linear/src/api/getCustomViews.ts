@@ -1,8 +1,9 @@
 import { CustomView, Team } from "@linear/sdk";
 
 import { IssueFragment, IssueResult } from "../api/getIssues";
-import { getLinearClient } from "../api/linearClient";
 import { getPaginated, PageInfo } from "../api/pagination";
+
+import type { LinearClients } from "./linearClient";
 
 type CustomViewNode = Pick<CustomView, "id" | "name" | "icon" | "color" | "shared"> & {
   modelName: string;
@@ -11,8 +12,8 @@ type CustomViewNode = Pick<CustomView, "id" | "name" | "icon" | "color" | "share
 
 export type CustomViewResult = CustomViewNode & { url: string };
 
-export async function getCustomViews(): Promise<CustomViewResult[]> {
-  const { graphQLClient } = getLinearClient();
+export async function getCustomViews(clients: LinearClients): Promise<CustomViewResult[]> {
+  const { graphQLClient } = clients;
 
   const allViews = await getPaginated(
     async (cursor) =>
@@ -66,8 +67,8 @@ export async function getCustomViews(): Promise<CustomViewResult[]> {
     .map((v) => ({ ...v, url: `https://linear.app/${data?.organization.urlKey}/view/${v.id}` }));
 }
 
-export async function getCustomViewIssues(viewId: string): Promise<IssueResult[]> {
-  const { graphQLClient } = getLinearClient();
+export async function getCustomViewIssues(clients: LinearClients, viewId: string): Promise<IssueResult[]> {
+  const { graphQLClient } = clients;
 
   return getPaginated(
     async (cursor) =>

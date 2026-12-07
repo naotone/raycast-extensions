@@ -1,6 +1,6 @@
 import { LinearClient, Project, ProjectStatus, ProjectUpdate, User } from "@linear/sdk";
 
-import { getLinearClient } from "../api/linearClient";
+import type { LinearClients } from "./linearClient";
 
 export type ProjectResult = Pick<
   Project,
@@ -84,13 +84,11 @@ const projectFragment = `
   }
 `;
 
-export async function getProjects({
-  teamId,
-  searchText = "",
-  after = null,
-  first = null,
-}: GetProjectsOptions): Promise<GetProjectsResult> {
-  const { graphQLClient } = getLinearClient();
+export async function getProjects(
+  clients: LinearClients,
+  { teamId, searchText = "", after = null, first = null }: GetProjectsOptions,
+): Promise<GetProjectsResult> {
+  const { graphQLClient } = clients;
 
   const projectsQueryFragment = `
     projects(first: $first, after: $after, filter: { name: { containsIgnoreCase: $searchText } }) {
@@ -151,8 +149,8 @@ export type MentionProjectResult = Pick<Project, "id" | "name" | "icon" | "color
 };
 
 /** Projects for AI Chat's Projects mention search, most recently updated first, in one request. */
-export async function getMentionProjects(filter: ProjectFilter, first = 50) {
-  const { graphQLClient } = getLinearClient();
+export async function getMentionProjects(clients: LinearClients, filter: ProjectFilter, first = 50) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { projects: { nodes: MentionProjectResult[] } },
     { filter: ProjectFilter; first: number }
@@ -196,8 +194,8 @@ const projectUpdateFragment = `
   }
 `;
 
-export async function getProjectUpdates(projectId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getProjectUpdates(clients: LinearClients, projectId: string) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<
     { project: { projectUpdates: { nodes: ProjectUpdateResult[] } } },

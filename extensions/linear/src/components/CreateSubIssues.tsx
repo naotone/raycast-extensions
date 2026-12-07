@@ -10,6 +10,8 @@ import { StateType } from "../helpers/states";
 import useIssueDetail from "../hooks/useIssueDetail";
 import useStates from "../hooks/useStates";
 
+import { useWorkspace } from "./WorkspaceContext";
+
 type CreateSubIssues = {
   issue: IssueResult;
 };
@@ -22,6 +24,8 @@ type SubIssue = {
 };
 
 export default function CreateSubIssues({ issue: initialIssue }: CreateSubIssues) {
+  const session = useWorkspace();
+  const { workspace } = session;
   const { pop } = useNavigation();
   const { states } = useStates(initialIssue.team.id);
 
@@ -106,7 +110,7 @@ Break down the Linear issue with this title: "${issue.title}"`,
 
       await Promise.all(
         subIssuesToCreate.map((i) =>
-          createSubIssue({
+          createSubIssue(session, {
             teamId: issue.team.id,
             title: i.title,
             description: i.description,
@@ -124,10 +128,10 @@ Break down the Linear issue with this title: "${issue.title}"`,
   }
 
   return (
-    <List isLoading={isLoadingAI || !initialDataProcessed}>
+    <List isLoading={isLoadingAI || !initialDataProcessed} navigationTitle={`Create Sub-Issues • ${workspace.name}`}>
       {subIssues?.map((issue) => (
         <List.Item
-          key={issue.title}
+          key={issue.id}
           icon={issue.selected ? { source: Icon.CheckCircle, tintColor: Color.Green } : Icon.Circle}
           title={issue.title}
           subtitle={issue.description}

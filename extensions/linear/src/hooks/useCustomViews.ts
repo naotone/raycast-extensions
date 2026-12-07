@@ -1,16 +1,16 @@
-import { useCachedPromise } from "@raycast/utils";
-
 import { getCustomViews, getCustomViewIssues, CustomViewResult } from "../api/getCustomViews";
 import { IssueResult } from "../api/getIssues";
 
+import { useWorkspacePromise } from "./useWorkspacePromise";
+
 export function useCustomViews() {
-  const { data, error, isLoading } = useCachedPromise(getCustomViews);
+  const { data, error, isLoading } = useWorkspacePromise("getCustomViews", getCustomViews, []);
 
   return { customViews: data, customViewsError: error, isLoadingCustomViews: isLoading };
 }
 
 export function useCustomViewIssues(viewId: string) {
-  const { data, error, isLoading, mutate } = useCachedPromise(getCustomViewIssues, [viewId], {
+  const { data, error, isLoading, mutate } = useWorkspacePromise("getCustomViewIssues", getCustomViewIssues, [viewId], {
     execute: !!viewId,
   });
 

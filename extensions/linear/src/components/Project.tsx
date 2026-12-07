@@ -16,7 +16,6 @@ import { getProgressIcon, MutatePromise } from "@raycast/utils";
 import { format } from "date-fns";
 
 import { ProjectResult } from "../api/getProjects";
-import { getLinearClient } from "../api/linearClient";
 import { getDateIcon } from "../helpers/dates";
 import { getErrorMessage } from "../helpers/errors";
 import { getProjectIcon, projectStatusIcon } from "../helpers/projects";
@@ -27,17 +26,19 @@ import EditProjectForm from "./EditProjectForm";
 import OpenInLinear from "./OpenInLinear";
 import ProjectIssues from "./ProjectIssues";
 import ProjectUpdates from "./ProjectUpdates";
+import { SwitchWorkspaceAction, useWorkspace, WorkspacePush } from "./WorkspaceContext";
 import { DocumentList } from "./docs/DocumentList";
 
 type ProjectProps = {
   project: ProjectResult;
   priorities: IssuePriorityValue[] | undefined;
   me: User | undefined;
-  mutateProjects: MutatePromise<ProjectResult[], ProjectResult[]>;
+  mutateProjects: MutatePromise<ProjectResult[] | undefined>;
 };
 
 export default function Project({ project, priorities, me, mutateProjects }: ProjectProps) {
-  const { linearClient } = getLinearClient();
+  const session = useWorkspace();
+  const { linearClient } = session;
   const { primaryAction } = getPreferenceValues<Preferences>();
   const openInLinear = <OpenInLinear title="Open Project" url={project.url} />;
   const openInLinearFirst = primaryAction === "openInLinear";
@@ -121,7 +122,7 @@ export default function Project({ project, priorities, me, mutateProjects }: Pro
         <ActionPanel title={project.name}>
           {openInLinearFirst ? openInLinear : null}
 
-          <Action.Push
+          <WorkspacePush
             target={<ProjectIssues projectId={project.id} priorities={priorities} me={me} />}
             title="Show Issues"
             icon={Icon.List}
@@ -129,7 +130,7 @@ export default function Project({ project, priorities, me, mutateProjects }: Pro
 
           {openInLinearFirst ? null : openInLinear}
 
-          <Action.Push
+          <WorkspacePush
             target={<CreateMilestoneForm projectId={project.id} />}
             title="Create Milestone"
             shortcut={{
@@ -140,14 +141,14 @@ export default function Project({ project, priorities, me, mutateProjects }: Pro
           />
 
           <ActionPanel.Section>
-            <Action.Push
+            <WorkspacePush
               title="Edit Project"
               icon={Icon.Pencil}
               shortcut={Keyboard.Shortcut.Common.Edit}
               target={<EditProjectForm project={project} mutateProjects={mutateProjects} />}
             />
 
-            <Action.Push
+            <WorkspacePush
               title="See Project Updates"
               icon={Icon.Heartbeat}
               shortcut={{
@@ -157,7 +158,7 @@ export default function Project({ project, priorities, me, mutateProjects }: Pro
               target={<ProjectUpdates project={project} />}
             />
 
-            <Action.Push
+            <WorkspacePush
               title="See Project Documents"
               icon={Icon.Document}
               shortcut={{
@@ -194,6 +195,7 @@ export default function Project({ project, priorities, me, mutateProjects }: Pro
               }}
             />
           </ActionPanel.Section>
+          <SwitchWorkspaceAction />
         </ActionPanel>
       }
     />

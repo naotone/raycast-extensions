@@ -1,17 +1,14 @@
-import { useCachedPromise } from "@raycast/utils";
-
-import { getLinearClient } from "../api/linearClient";
+import { useWorkspacePromise } from "./useWorkspacePromise";
 
 export default function useStates(teamId?: string, config?: { execute?: boolean }) {
-  const { linearClient } = getLinearClient();
-
   const {
     data: states,
     error: statesError,
     isLoading: isLoadingStates,
-  } = useCachedPromise(
-    async (teamId: string | undefined) => {
-      const states = await linearClient.workflowStates({ filter: { team: { id: { eq: teamId } } } });
+  } = useWorkspacePromise(
+    "useStates",
+    async (session, teamId: string | undefined) => {
+      const states = await session.linearClient.workflowStates({ filter: { team: { id: { eq: teamId } } } });
       return states.nodes.sort((a, b) => a.position - b.position);
     },
     [teamId],

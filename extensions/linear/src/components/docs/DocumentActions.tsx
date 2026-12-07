@@ -11,6 +11,7 @@ import { getInitiativeIcon } from "../../helpers/initiatives";
 import { isLinearInstalled } from "../../helpers/isLinearInstalled";
 import { getProjectIcon } from "../../helpers/projects";
 import OpenInLinear from "../OpenInLinear";
+import { SwitchWorkspaceAction, useWorkspace } from "../WorkspaceContext";
 
 export type DocumentActionsProps = {
   doc: DocumentWithContent;
@@ -23,6 +24,7 @@ export type DocumentActionsProps = {
 };
 
 function MoveDocument({ doc, mutateDocs, projects, initiatives, mutateDoc }: DocumentActionsProps) {
+  const session = useWorkspace();
   const moveDocument = async (props: { project: ProjectResult } | { initiative: InitiativeResult }) => {
     const isProject = "project" in props;
 
@@ -31,7 +33,7 @@ function MoveDocument({ doc, mutateDocs, projects, initiatives, mutateDoc }: Doc
 
     const payload = isProject ? { projectId: props.project.id } : { initiativeId: props.initiative.id };
 
-    const mutateDocList = mutateDocs(updateDocument(doc.id, payload), {
+    const mutateDocList = mutateDocs(updateDocument(session, doc.id, payload), {
       optimisticUpdate: (data) => {
         if (!data) {
           return undefined;
@@ -129,6 +131,7 @@ function MoveDocument({ doc, mutateDocs, projects, initiatives, mutateDoc }: Doc
 }
 
 function DeleteDocument({ doc, mutateDocs, deleteUnsupported }: DocumentActionsProps) {
+  const session = useWorkspace();
   if (deleteUnsupported) {
     return <></>;
   }
@@ -143,7 +146,7 @@ function DeleteDocument({ doc, mutateDocs, deleteUnsupported }: DocumentActionsP
 
   const tryDelete = async () => {
     const toast = await showToast(Toast.Style.Animated, "Deleting document", doc.title);
-    mutateDocs(deleteDocument(doc.id), {
+    mutateDocs(deleteDocument(session, doc.id), {
       optimisticUpdate: (data) => {
         if (!data) {
           return undefined;
@@ -192,6 +195,7 @@ export function DocumentActions({ doc, hideOpenInLinear, ...rest }: DocumentActi
       <ActionPanel.Section>
         <MoveDocument doc={doc} {...rest} />
         <DeleteDocument doc={doc} {...rest} />
+        <SwitchWorkspaceAction />
       </ActionPanel.Section>
 
       <ActionPanel.Section>

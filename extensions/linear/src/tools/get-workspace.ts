@@ -1,4 +1,9 @@
-import { client } from "./linearUtils";
 import { serializeOrganization } from "./serializers";
-import { withLinear } from "./withLinear";
-export default withLinear(async () => serializeOrganization(await client().organization));
+import { withLinear, type WorkspaceInput } from "./withLinear";
+const execute = withLinear()(async (_input: WorkspaceInput, session) =>
+  serializeOrganization(await session.linearClient.organization),
+);
+
+export default function getWorkspace(input: WorkspaceInput) {
+  return execute(input);
+}

@@ -1,11 +1,12 @@
-import { withAccessToken } from "@raycast/utils";
-
 import { filterIssues } from "../api/getIssues";
-import { linear } from "../api/linearClient";
 
 import { collect, CursorPageInput } from "./linearUtils";
+import { json } from "./serializers";
+import { withLinear } from "./withLinear";
 
 interface Input extends CursorPageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /**
@@ -134,12 +135,18 @@ interface Input extends CursorPageInput {
   filter: string;
 }
 
-export default withAccessToken(linear)(async (input: Input) => {
-  return collect(async ({ first, after }) => {
-    const result = await filterIssues(input.filter, after, first);
-    return {
-      nodes: result.issues ?? [],
-      pageInfo: result.pageInfo ?? { hasNextPage: false },
-    };
-  }, input);
+const execute = withLinear()(async (input: Input, session) => {
+  return json(
+    await collect(async ({ first, after }) => {
+      const result = await filterIssues(session, input.filter, after, first);
+      return {
+        nodes: result.issues ?? [],
+        pageInfo: result.pageInfo ?? { hasNextPage: false },
+      };
+    }, input),
+  );
 });
+
+export default function filterLinearIssues(input: Input) {
+  return execute(input);
+}

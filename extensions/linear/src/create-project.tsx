@@ -1,10 +1,17 @@
 import CreateProjectForm, { CreateProjectValues } from "./components/CreateProjectForm";
-import View from "./components/View";
+import { CreateWorkspaceDraft } from "./components/CreateWorkspaceDraft";
 
 export default function Command({ draftValues }: { draftValues?: CreateProjectValues }) {
   return (
-    <View>
-      <CreateProjectForm draftValues={draftValues} />
-    </View>
+    <CreateWorkspaceDraft kind="project" draftValues={draftValues}>
+      {(draftValues, chooseForDraft, team, resumeDraft) => (
+        <CreateProjectForm
+          draftValues={draftValues}
+          chooseForDraft={chooseForDraft}
+          teamId={team?.id}
+          resumeDraft={resumeDraft}
+        />
+      )}
+    </CreateWorkspaceDraft>
   );
 }

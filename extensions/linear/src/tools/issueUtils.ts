@@ -1,7 +1,8 @@
 import { Issue, IssueRelationType, LinearClient, SLADayCountType } from "@linear/sdk";
 
+import type { WorkspaceSession } from "../workspaces/connection";
+
 import {
-  client,
   resolveCycle,
   resolveIssue,
   resolveIssueLabel,
@@ -13,8 +14,8 @@ import {
   resolveUser,
 } from "./linearUtils";
 
-export async function resolveWorkflowState(query: string, teamQuery: string) {
-  const team = await resolveTeam(teamQuery);
+export async function resolveWorkflowState(session: WorkspaceSession, query: string, teamQuery: string) {
+  const team = await resolveTeam(session, teamQuery);
   const states = (await team.states({ first: 250 })).nodes;
   const normalized = query.toLowerCase();
   const matches = states.filter(
@@ -26,32 +27,37 @@ export async function resolveWorkflowState(query: string, teamQuery: string) {
   throw new Error(`No issue status found for "${query}" in ${team.name}.`);
 }
 
-export async function issueInput(input: {
-  team?: string;
-  /** Team of the issue being updated, used to resolve label names when `team` is not changing. */
-  currentTeamId?: string;
-  cycle?: string | null;
-  milestone?: string;
-  project?: string | null;
-  state?: string;
-  assignee?: string | null;
-  delegate?: string | null;
-  labels?: string[];
-  dueDate?: string | null;
-  slaBreachesAt?: string | null;
-  slaType?: "all" | "onlyBusinessDays" | null;
-  parentId?: string | null;
-  estimate?: number | null;
-  title?: string;
-  description?: string;
-  priority?: number;
-}) {
-  const team = input.team ? await resolveTeam(input.team) : undefined;
-  const project = typeof input.project === "string" ? await resolveProject(input.project) : undefined;
-  const state = input.state ? await resolveWorkflowState(input.state, team?.id ?? input.team ?? "") : undefined;
-  const cycle = typeof input.cycle === "string" ? await resolveCycle(input.cycle, team?.id) : undefined;
+export async function issueInput(
+  session: WorkspaceSession,
+  input: {
+    team?: string;
+    /** Team of the issue being updated, used to resolve label names when `team` is not changing. */
+    currentTeamId?: string;
+    cycle?: string | null;
+    milestone?: string;
+    project?: string | null;
+    state?: string;
+    assignee?: string | null;
+    delegate?: string | null;
+    labels?: string[];
+    dueDate?: string | null;
+    slaBreachesAt?: string | null;
+    slaType?: "all" | "onlyBusinessDays" | null;
+    parentId?: string | null;
+    estimate?: number | null;
+    title?: string;
+    description?: string;
+    priority?: number;
+  },
+) {
+  const team = input.team ? await resolveTeam(session, input.team) : undefined;
+  const project = typeof input.project === "string" ? await resolveProject(session, input.project) : undefined;
+  const state = input.state
+    ? await resolveWorkflowState(session, input.state, team?.id ?? input.team ?? "")
+    : undefined;
+  const cycle = typeof input.cycle === "string" ? await resolveCycle(session, input.cycle, team?.id) : undefined;
   const milestone = input.milestone
-    ? await resolveMilestone(project?.id ?? input.project ?? "", input.milestone)
+    ? await resolveMilestone(session, project?.id ?? input.project ?? "", input.milestone)
     : undefined;
   return {
     title: input.title,
@@ -65,15 +71,15 @@ export async function issueInput(input: {
       input.assignee === null
         ? null
         : typeof input.assignee === "string"
-          ? (await resolveUser(input.assignee)).id
+          ? (await resolveUser(session, input.assignee)).id
           : undefined,
     delegateId:
       input.delegate === null
         ? null
         : typeof input.delegate === "string"
-          ? (await resolveUser(input.delegate)).id
+          ? (await resolveUser(session, input.delegate)).id
           : undefined,
-    labelIds: input.labels ? await resolveLabelIds(input.labels, team?.id ?? input.currentTeamId) : undefined,
+    labelIds: input.labels ? await resolveLabelIds(session, input.labels, team?.id ?? input.currentTeamId) : undefined,
     dueDate: input.dueDate,
     slaBreachesAt:
       input.slaBreachesAt === null ? null : input.slaBreachesAt ? new Date(input.slaBreachesAt) : undefined,
@@ -82,7 +88,7 @@ export async function issueInput(input: {
       input.parentId === null
         ? null
         : typeof input.parentId === "string"
-          ? (await resolveIssue(input.parentId)).id
+          ? (await resolveIssue(session, input.parentId)).id
           : undefined,
     estimate: input.estimate,
     priority: input.priority,
@@ -90,14 +96,15 @@ export async function issueInput(input: {
 }
 
 export async function setIssueRelations(
+  session: WorkspaceSession,
   issue: Issue,
   additions: { blocks?: string[]; blockedBy?: string[]; relatedTo?: string[]; duplicateOf?: string | null },
   removals: { removeBlocks?: string[]; removeBlockedBy?: string[]; removeRelatedTo?: string[] },
 ) {
   const add = async (values: string[] | undefined, type: IssueRelationType, inverse = false) => {
     for (const value of values ?? []) {
-      const related = await resolveIssue(value);
-      const result = await client().createIssueRelation({
+      const related = await resolveIssue(session, value);
+      const result = await session.linearClient.createIssueRelation({
         issueId: inverse ? related.id : issue.id,
         relatedIssueId: inverse ? issue.id : related.id,
         type,
@@ -114,14 +121,14 @@ export async function setIssueRelations(
     );
     if (additions.duplicateOf === null) {
       for (const relation of duplicateRelations) {
-        const result = await client().deleteIssueRelation(relation.id);
+        const result = await session.linearClient.deleteIssueRelation(relation.id);
         if (!result.success) throw new Error("Failed to remove duplicate issue relation.");
       }
     } else {
-      const duplicate = await resolveIssue(additions.duplicateOf);
+      const duplicate = await resolveIssue(session, additions.duplicateOf);
       for (const relation of duplicateRelations) {
         if (relation.relatedIssueId !== duplicate.id) {
-          const result = await client().deleteIssueRelation(relation.id);
+          const result = await session.linearClient.deleteIssueRelation(relation.id);
           if (!result.success) throw new Error("Failed to remove duplicate issue relation.");
         }
       }
@@ -133,14 +140,14 @@ export async function setIssueRelations(
 
   const remove = async (values: string[] | undefined, type: string, inverse = false) => {
     if (!values?.length) return;
-    const targetIds = new Set(await Promise.all(values.map(async (value) => (await resolveIssue(value)).id)));
+    const targetIds = new Set(await Promise.all(values.map(async (value) => (await resolveIssue(session, value)).id)));
     const relations = inverse
       ? (await issue.inverseRelations({ first: 250 })).nodes
       : (await issue.relations({ first: 250 })).nodes;
     for (const relation of relations) {
       const target = inverse ? relation.issueId : relation.relatedIssueId;
       if (relation.type === type && target && targetIds.has(target)) {
-        const result = await client().deleteIssueRelation(relation.id);
+        const result = await session.linearClient.deleteIssueRelation(relation.id);
         if (!result.success) throw new Error("Failed to remove issue relation.");
       }
     }
@@ -151,6 +158,7 @@ export async function setIssueRelations(
 }
 
 export async function setIssueReleases(
+  session: WorkspaceSession,
   issue: Issue,
   input: { setReleases?: string[]; addReleases?: string[]; removeReleases?: string[] },
 ) {
@@ -159,18 +167,19 @@ export async function setIssueReleases(
   }
   const current = (await issue.releases({ first: 250 })).nodes;
   const desired = input.setReleases ? new Set<string>() : new Set(current.map((release) => release.id));
-  for (const value of input.setReleases ?? input.addReleases ?? []) desired.add((await resolveRelease(value)).id);
-  for (const value of input.removeReleases ?? []) desired.delete((await resolveRelease(value)).id);
+  for (const value of input.setReleases ?? input.addReleases ?? [])
+    desired.add((await resolveRelease(session, value)).id);
+  for (const value of input.removeReleases ?? []) desired.delete((await resolveRelease(session, value)).id);
   for (const release of current) {
     if (!desired.has(release.id)) {
-      const result = await client().issueToReleaseDeleteByIssueAndRelease(issue.id, release.id);
+      const result = await session.linearClient.issueToReleaseDeleteByIssueAndRelease(issue.id, release.id);
       if (!result.success) throw new Error("Failed to remove issue release.");
     }
   }
   const currentIds = new Set(current.map((release) => release.id));
   for (const releaseId of desired) {
     if (!currentIds.has(releaseId)) {
-      const result = await client().createIssueToRelease({ issueId: issue.id, releaseId });
+      const result = await session.linearClient.createIssueToRelease({ issueId: issue.id, releaseId });
       if (!result.success || !result.issueToRelease) throw new Error("Failed to add issue release.");
     }
   }
@@ -179,10 +188,12 @@ export async function setIssueReleases(
 export type IssueUpdateInput = Parameters<LinearClient["updateIssue"]>[1];
 
 /** Resolves label names within the issue's team when known, since names like "Bug" repeat across teams and are only unambiguous per team. */
-async function resolveLabelIds(labels: string[], teamId?: string) {
+async function resolveLabelIds(session: WorkspaceSession, labels: string[], teamId?: string) {
   return Promise.all(
     labels.map(async (label) =>
-      teamId ? (await resolveIssueLabelForTeam(label, teamId)).id : (await resolveIssueLabel(label)).id,
+      teamId
+        ? (await resolveIssueLabelForTeam(session, label, teamId)).id
+        : (await resolveIssueLabel(session, label)).id,
     ),
   );
 }

@@ -1,14 +1,14 @@
 import { Notification } from "@linear/sdk";
 
-import { getLinearClient } from "../api/linearClient";
+import type { LinearClients } from "./linearClient";
 
 export type UpdateNotificationPayload = {
   id: Notification["id"];
   readAt: Date | null;
 };
 
-export async function updateNotification(payload: UpdateNotificationPayload) {
-  const { graphQLClient } = getLinearClient();
+export async function updateNotification(clients: LinearClients, payload: UpdateNotificationPayload) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<
     { notificationUpdate: { success: boolean } },
@@ -25,5 +25,5 @@ export async function updateNotification(payload: UpdateNotificationPayload) {
     `,
   );
 
-  return { success: data?.notificationUpdate.success };
+  if (!data?.notificationUpdate?.success) throw new Error("Linear did not update the notification.");
 }

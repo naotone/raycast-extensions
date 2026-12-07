@@ -1,7 +1,7 @@
 import { Document } from "@linear/sdk";
 
 import { DocumentResult } from "./getDocuments";
-import { getLinearClient } from "./linearClient";
+import type { LinearClients } from "./linearClient";
 
 export type DocumentWithContent = Pick<Document, "content"> & DocumentResult;
 
@@ -33,8 +33,8 @@ const docFragment = `
   }
 `;
 
-export async function getDocumentContent(documentId: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getDocumentContent(clients: LinearClients, documentId: string) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<
     { documents: { nodes: DocumentWithContent[] } },

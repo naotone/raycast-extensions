@@ -1,9 +1,9 @@
 import { Notification } from "@linear/sdk";
 
-import { getLinearClient } from "../api/linearClient";
+import type { LinearClients } from "./linearClient";
 
-export async function deleteNotification(id: Notification["id"]) {
-  const { graphQLClient } = getLinearClient();
+export async function deleteNotification(clients: LinearClients, id: Notification["id"]) {
+  const { graphQLClient } = clients;
 
   const { data } = await graphQLClient.rawRequest<
     { notificationArchive: { success: boolean } },

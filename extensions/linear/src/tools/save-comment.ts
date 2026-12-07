@@ -1,18 +1,14 @@
 import { appendFileAttachments } from "../api/attachments";
 
-import {
-  client,
-  findExact,
-  resolveDocument,
-  resolveInitiative,
-  resolveIssue,
-  resolveProject,
-  tryGet,
-} from "./linearUtils";
+import { findExact, resolveDocument, resolveInitiative, resolveIssue, resolveProject, tryGet } from "./linearUtils";
 import { serializeComment } from "./serializers";
 import { withLinear } from "./withLinear";
 
 interface Input {
+  /** Linear organization ID from list-workspaces. Required when multiple workspaces are connected. */
+  workspaceId?: string;
+  /** Connection ID from list-workspaces, search-workspaces, or the resource. */
+  workspaceConnectionId?: string;
   body: string;
   /** Absolute local file paths to upload and append to the comment body as links. */
   attachmentPaths?: string[];
@@ -27,10 +23,22 @@ interface Input {
   statusUpdateType?: "project" | "initiative";
 }
 
-export default withLinear(async (input: Input) => {
-  const linearClient = client();
+const execute = withLinear({
+  write: true,
+  references: {
+    id: "comments",
+    parentId: "comments",
+    issueId: "issues",
+    projectId: "projects",
+    initiativeId: "initiatives",
+    documentId: "documents",
+    milestoneId: "milestones",
+    statusUpdateId: "status-updates",
+  },
+})(async (input: Input, session) => {
+  const linearClient = session.linearClient;
   // Upload attachments only once the target is validated and resolved, so a rejected comment leaves no orphaned uploads.
-  const body = () => appendFileAttachments(input.body, input.attachmentPaths);
+  const body = () => appendFileAttachments(session, input.body, input.attachmentPaths);
 
   if ((input.id || input.parentId) && input.statusUpdateType) {
     throw new Error("statusUpdateType is only valid with statusUpdateId");
@@ -62,16 +70,16 @@ export default withLinear(async (input: Input) => {
 
   let payload;
   if (input.issueId) {
-    const issue = await resolveIssue(input.issueId);
+    const issue = await resolveIssue(session, input.issueId);
     payload = await linearClient.createComment({ body: await body(), issueId: issue.id });
   } else if (input.projectId) {
-    const project = await resolveProject(input.projectId);
+    const project = await resolveProject(session, input.projectId);
     payload = await linearClient.createComment({ body: await body(), projectId: project.id });
   } else if (input.initiativeId) {
-    const initiative = await resolveInitiative(input.initiativeId);
+    const initiative = await resolveInitiative(session, input.initiativeId);
     payload = await linearClient.createComment({ body: await body(), initiativeId: initiative.id });
   } else if (input.documentId) {
-    const document = await resolveDocument(input.documentId);
+    const document = await resolveDocument(session, input.documentId);
     if (!document.documentContentId) throw new Error(`Document "${input.documentId}" has no commentable content.`);
     payload = await linearClient.createComment({ body: await body(), documentContentId: document.documentContentId });
   } else if (input.milestoneId) {
@@ -81,7 +89,10 @@ export default withLinear(async (input: Input) => {
       "project milestone",
     );
     if (!milestone.documentContent) throw new Error(`Milestone "${input.milestoneId}" has no commentable content.`);
-    payload = await linearClient.createComment({ body: await body(), documentContentId: milestone.documentContent.id });
+    payload = await linearClient.createComment({
+      body: await body(),
+      documentContentId: milestone.documentContent.id,
+    });
   } else {
     const updateId = input.statusUpdateId!;
     if (input.statusUpdateType === "project") {
@@ -103,3 +114,7 @@ export default withLinear(async (input: Input) => {
 
   return serializeComment(await payload.comment!);
 });
+
+export default function saveComment(input: Input) {
+  return execute(input);
+}

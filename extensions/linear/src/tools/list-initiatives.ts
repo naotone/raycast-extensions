@@ -3,7 +3,6 @@ import { LinearClient, PaginationOrderBy } from "@linear/sdk";
 import { initiativeStatus } from "./initiativeUtils";
 import {
   afterDate,
-  client,
   collect,
   PageInput,
   resolveInitiative,
@@ -17,6 +16,8 @@ import { withLinear } from "./withLinear";
 type InitiativeFilter = NonNullable<Parameters<LinearClient["initiatives"]>[0]>["filter"];
 
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
@@ -34,11 +35,13 @@ interface Input extends PageInput {
   fields?: InitiativeField[];
 }
 
-export default withLinear(async (input: Input) => {
-  const owner = input.owner ? await resolveUser(input.owner) : undefined;
-  const team = input.leadTeam ? await resolveTeam(input.leadTeam) : undefined;
-  const parent = input.parentInitiative ? await resolveInitiative(input.parentInitiative) : undefined;
-  const label = input.label ? await resolveInitiativeLabel(input.label) : undefined;
+const execute = withLinear({
+  references: { owner: "users", leadTeam: "teams", parentInitiative: "initiatives", label: "labels" },
+})(async (input: Input, session) => {
+  const owner = input.owner ? await resolveUser(session, input.owner) : undefined;
+  const team = input.leadTeam ? await resolveTeam(session, input.leadTeam) : undefined;
+  const parent = input.parentInitiative ? await resolveInitiative(session, input.parentInitiative) : undefined;
+  const label = input.label ? await resolveInitiativeLabel(session, input.label) : undefined;
   const status = initiativeStatus(input.status);
   const createdAfter = afterDate(input.createdAt);
   const updatedAfter = afterDate(input.updatedAt);
@@ -54,7 +57,7 @@ export default withLinear(async (input: Input) => {
   };
   const result = await collect(
     ({ first, after }) =>
-      client().initiatives({
+      session.linearClient.initiatives({
         first,
         after,
         filter,
@@ -73,3 +76,7 @@ export default withLinear(async (input: Input) => {
     nodes: await Promise.all(result.nodes.map((initiative) => serializeInitiative(initiative, fields))),
   };
 });
+
+export default function listInitiatives(input: Input) {
+  return execute(input);
+}

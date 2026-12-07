@@ -1,11 +1,12 @@
-import { useCachedPromise } from "@raycast/utils";
-
-import { getLinearClient } from "../api/linearClient";
+import { useWorkspacePromise } from "./useWorkspacePromise";
 
 export default function usePriorities() {
-  const { linearClient } = getLinearClient();
-
-  const { data, error, isLoading } = useCachedPromise(() => linearClient.issuePriorityValues, [], { initialData: [] });
+  const { data, error, isLoading } = useWorkspacePromise(
+    "usePriorities",
+    (session) => session.linearClient.issuePriorityValues,
+    [],
+    { initialData: [] },
+  );
 
   return { priorities: data, prioritiesError: error, isLoadingPriorities: (!data && !error) || isLoading };
 }

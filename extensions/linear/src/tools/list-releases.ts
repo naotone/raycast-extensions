@@ -1,12 +1,14 @@
 import { LinearClient, PaginationOrderBy, ReleaseStageType } from "@linear/sdk";
 
-import { afterDate, client, collect, isUuid, PageInput, resolveReleasePipeline } from "./linearUtils";
+import { afterDate, collect, isUuid, PageInput, resolveReleasePipeline } from "./linearUtils";
 import { serializeRelease, serializeReleaseStage } from "./serializers";
 import { withLinear } from "./withLinear";
 
 type ReleaseFilter = NonNullable<Parameters<LinearClient["releases"]>[0]>["filter"];
 
 interface Input extends PageInput {
+  /** Linear organization ID from list-workspaces. Defaults to the selected workspace. */
+  workspaceId?: string;
   /** Max results (default 50, max 250) */ limit?: number;
   /** Next page cursor */ cursor?: string;
   /** Sort: createdAt | updatedAt */ orderBy?: "createdAt" | "updatedAt";
@@ -22,8 +24,8 @@ interface Input extends PageInput {
   includeArchived?: boolean;
 }
 
-export default withLinear(async (input: Input) => {
-  const pipeline = input.pipeline ? await resolveReleasePipeline(input.pipeline) : undefined;
+const execute = withLinear({ references: { pipeline: "release-pipelines" } })(async (input: Input, session) => {
+  const pipeline = input.pipeline ? await resolveReleasePipeline(session, input.pipeline) : undefined;
   const createdAfter = afterDate(input.createdAt);
   const updatedAfter = afterDate(input.updatedAt);
   const filter: ReleaseFilter = {
@@ -56,7 +58,7 @@ export default withLinear(async (input: Input) => {
   };
   const result = await collect(
     ({ first, after }) =>
-      client().releases({
+      session.linearClient.releases({
         first,
         after,
         filter,
@@ -78,3 +80,7 @@ export default withLinear(async (input: Input) => {
     ),
   };
 });
+
+export default function listReleases(input: Input) {
+  return execute(input);
+}

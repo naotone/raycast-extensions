@@ -1,6 +1,6 @@
 import { ProjectMilestone } from "@linear/sdk";
 
-import { getLinearClient } from "../api/linearClient";
+import type { LinearClients } from "./linearClient";
 
 export type MilestoneResult = Pick<
   ProjectMilestone,
@@ -23,8 +23,8 @@ const milestoneFragment = `
   updatedAt
 `;
 
-export async function getMilestones(projectId?: string) {
-  const { graphQLClient } = getLinearClient();
+export async function getMilestones(clients: LinearClients, projectId?: string) {
+  const { graphQLClient } = clients;
 
   if (projectId) {
     const { data } = await graphQLClient.rawRequest<

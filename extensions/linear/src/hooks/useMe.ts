@@ -1,10 +1,7 @@
-import { useCachedPromise } from "@raycast/utils";
-
-import { getLinearClient } from "../api/linearClient";
+import { useWorkspacePromise } from "./useWorkspacePromise";
 
 export default function useMe() {
-  const { linearClient } = getLinearClient();
-  const { data, error, isLoading } = useCachedPromise(() => linearClient.viewer);
+  const { data, error, isLoading } = useWorkspacePromise("useMe", (session) => session.linearClient.viewer, []);
 
   return { me: data, meError: error, isLoadingMe: (!data && !error) || isLoading };
 }

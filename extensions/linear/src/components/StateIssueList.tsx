@@ -15,11 +15,7 @@ type StateIssueListProps = {
   me: User | undefined;
 };
 
-export default function StateIssueList({ mutateList, issues, priorities, me }: StateIssueListProps) {
-  if (!issues || (issues && issues.length === 0)) {
-    return null;
-  }
-
+export function groupIssuesByState(issues: IssueResult[]) {
   const states = uniqBy(
     issues.map((issue) => issue.state),
     (state) => state.id,
@@ -34,16 +30,18 @@ export default function StateIssueList({ mutateList, issues, priorities, me }: S
     StateType.canceled,
   ]);
   const groupedIssues = groupBy(issues, (issue) => issue.state.id);
+  return orderedStates.map((state) => ({ state, issues: groupedIssues[state.id] ?? [] }));
+}
 
+export default function StateIssueList({ mutateList, issues, priorities, me }: StateIssueListProps) {
   return (
     <>
-      {orderedStates.map((state) => {
-        const numberOfIssues =
-          groupedIssues[state.id]?.length === 1 ? "1 issue" : `${groupedIssues[state.id]?.length} issues`;
+      {groupIssuesByState(issues ?? []).map(({ state, issues }) => {
+        const numberOfIssues = issues.length === 1 ? "1 issue" : `${issues.length} issues`;
 
         return (
           <List.Section title={state.name} key={state.id} subtitle={numberOfIssues}>
-            {groupedIssues[state.id]?.map((issue) => (
+            {issues.map((issue) => (
               <IssueListItem issue={issue} key={issue.id} mutateList={mutateList} priorities={priorities} me={me} />
             ))}
           </List.Section>

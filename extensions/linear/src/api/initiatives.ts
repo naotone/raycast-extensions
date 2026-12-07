@@ -1,7 +1,7 @@
 import { Initiative, Project } from "@linear/sdk";
 import { sortBy } from "lodash";
 
-import { getLinearClient } from "./linearClient";
+import type { LinearClients } from "./linearClient";
 
 export type InitiativeResult = Pick<Initiative, "id" | "name" | "color" | "icon" | "sortOrder" | "description"> & {
   projects?: { nodes: Pick<Project, "id">[] };
@@ -23,8 +23,8 @@ const initiativeFragment = `
   }
 `;
 
-export async function getInitiatives() {
-  const { graphQLClient } = getLinearClient();
+export async function getInitiatives(clients: LinearClients) {
+  const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<InitiativeList, Record<string, unknown>>(
     `
       query {

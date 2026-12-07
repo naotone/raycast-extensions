@@ -1,8 +1,7 @@
 import { IssueLabel } from "@linear/sdk";
 import { getPreferenceValues } from "@raycast/api";
 
-import { getLinearClient } from "../api/linearClient";
-
+import type { LinearClients } from "./linearClient";
 import { getPaginated, PageInfo } from "./pagination";
 
 const DEFAULT_PAGE_SIZE = 100;
@@ -20,14 +19,14 @@ function getPageLimits() {
 
 export type LabelResult = Pick<IssueLabel, "id" | "name" | "color">;
 
-export async function getLabels(teamId?: string) {
+export async function getLabels(clients: LinearClients, teamId?: string) {
   if (!teamId) {
     return [];
   }
 
   const { pageSize, pageLimit } = getPageLimits();
 
-  const { graphQLClient } = getLinearClient();
+  const { graphQLClient } = clients;
 
   return getPaginated(
     async (cursor) =>

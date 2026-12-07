@@ -1,9 +1,9 @@
-import { useCachedPromise } from "@raycast/utils";
-
 import { getTeams } from "../api/getTeams";
 
+import { useWorkspacePromise } from "./useWorkspacePromise";
+
 export default function useTeams(query: string = "") {
-  const { data, error, isLoading } = useCachedPromise(getTeams, [query]);
+  const { data, error, isLoading } = useWorkspacePromise("getTeams", getTeams, [query]);
 
   return {
     teams: data?.teams,

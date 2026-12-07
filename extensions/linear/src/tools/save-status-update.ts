@@ -1,10 +1,14 @@
 import { InitiativeUpdateHealthType, ProjectUpdateHealthType } from "@linear/sdk";
 
-import { client, resolveInitiative, resolveProject } from "./linearUtils";
+import { resolveInitiative, resolveProject } from "./linearUtils";
 import { serializeStatusUpdate } from "./serializers";
 import { withLinear } from "./withLinear";
 
-type Input = {
+interface Input {
+  /** Linear organization ID from list-workspaces. Required when multiple workspaces are connected. */
+  workspaceId?: string;
+  /** Connection ID from list-workspaces, search-workspaces, or the resource. */
+  workspaceConnectionId?: string;
   type: "project" | "initiative";
   id?: string;
   project?: string;
@@ -12,17 +16,20 @@ type Input = {
   body?: string;
   health?: "onTrack" | "atRisk" | "offTrack";
   isDiffHidden?: boolean;
-};
+}
 
-export default withLinear(async (input: Input) => {
+const execute = withLinear({
+  write: true,
+  references: { id: "status-updates", project: "projects", initiative: "initiatives" },
+})(async (input: Input, session) => {
   if (input.id) {
     const result =
       input.type === "project"
-        ? await client().updateProjectUpdate(input.id, {
+        ? await session.linearClient.updateProjectUpdate(input.id, {
             body: input.body,
             health: input.health as ProjectUpdateHealthType,
           })
-        : await client().updateInitiativeUpdate(input.id, {
+        : await session.linearClient.updateInitiativeUpdate(input.id, {
             body: input.body,
             health: input.health as InitiativeUpdateHealthType,
           });
@@ -33,8 +40,8 @@ export default withLinear(async (input: Input) => {
   }
   if (input.type === "project") {
     if (!input.project) throw new Error("project is required when creating a project status update.");
-    const project = await resolveProject(input.project);
-    const result = await client().createProjectUpdate({
+    const project = await resolveProject(session, input.project);
+    const result = await session.linearClient.createProjectUpdate({
       projectId: project.id,
       body: input.body,
       health: input.health as ProjectUpdateHealthType,
@@ -45,8 +52,8 @@ export default withLinear(async (input: Input) => {
     return serializeStatusUpdate(created);
   }
   if (!input.initiative) throw new Error("initiative is required when creating an initiative status update.");
-  const initiative = await resolveInitiative(input.initiative);
-  const result = await client().createInitiativeUpdate({
+  const initiative = await resolveInitiative(session, input.initiative);
+  const result = await session.linearClient.createInitiativeUpdate({
     initiativeId: initiative.id,
     body: input.body,
     health: input.health as InitiativeUpdateHealthType,
@@ -56,3 +63,7 @@ export default withLinear(async (input: Input) => {
   if (!created) throw new Error("Failed to create initiative update.");
   return serializeStatusUpdate(created);
 });
+
+export default function saveStatusUpdate(input: Input) {
+  return execute(input);
+}

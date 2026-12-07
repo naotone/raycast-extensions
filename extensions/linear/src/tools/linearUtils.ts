@@ -1,6 +1,7 @@
-import { LinearClient } from "@linear/sdk";
+import { LinearError, LinearErrorType } from "@linear/sdk";
 
-import { getLinearClient } from "../api/linearClient";
+import type { WorkspaceSession } from "../workspaces/connection";
+import { WorkspaceError } from "../workspaces/workspaceStore";
 
 export type CursorPageInput = {
   limit?: number;
@@ -23,10 +24,6 @@ export type ContentPatch =
 
 type Entity = object;
 type Connection<T> = { nodes: T[]; pageInfo: { hasNextPage: boolean; endCursor?: string | null } };
-
-export function client(): LinearClient {
-  return getLinearClient().linearClient;
-}
 
 export async function collect<T>(
   fetchPage: (variables: { first: number; after?: string }) => Promise<Connection<T>>,
@@ -80,7 +77,9 @@ export function findExact<T extends Entity>(entities: T[], query: string, kind: 
 export async function tryGet<T>(get: () => Promise<T>): Promise<T | undefined> {
   try {
     return await get();
-  } catch {
+  } catch (error) {
+    if (error instanceof WorkspaceError || (error instanceof LinearError && error.type === LinearErrorType.Forbidden))
+      throw error;
     return undefined;
   }
 }
@@ -105,88 +104,92 @@ export async function resolveFrom<T extends Entity>(
   try {
     const entity = await byId(query);
     if ("id" in entity) return entity;
-  } catch {
+  } catch (error) {
+    if (error instanceof WorkspaceError || (error instanceof LinearError && error.type === LinearErrorType.Forbidden))
+      throw error;
     // Human-readable identifiers and names are resolved below.
   }
   return findExact(await list(), query, kind);
 }
 
-export async function resolveIssue(query: string) {
+export async function resolveIssue(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "issue",
-    (id) => client().issue(id),
-    async () => (await client().issues({ first: 250 })).nodes,
+    (id) => session.linearClient.issue(id),
+    async () => (await session.linearClient.issues({ first: 250 })).nodes,
   );
 }
 
-export async function resolveProject(query: string) {
+export async function resolveProject(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "project",
-    (id) => client().project(id),
-    async () => (await client().projects({ first: 250 })).nodes,
+    (id) => session.linearClient.project(id),
+    async () => (await session.linearClient.projects({ first: 250 })).nodes,
   );
 }
 
-export async function resolveInitiative(query: string) {
+export async function resolveInitiative(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "initiative",
-    (id) => client().initiative(id),
-    async () => (await client().initiatives({ first: 250 })).nodes,
+    (id) => session.linearClient.initiative(id),
+    async () => (await session.linearClient.initiatives({ first: 250 })).nodes,
   );
 }
 
-export async function resolveTeam(query: string) {
+export async function resolveTeam(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "team",
-    (id) => client().team(id),
-    async () => (await client().teams({ first: 250 })).nodes,
+    (id) => session.linearClient.team(id),
+    async () => (await session.linearClient.teams({ first: 250 })).nodes,
   );
 }
 
-export async function resolveUser(query: string) {
-  if (query.toLowerCase() === "me") return client().viewer;
+export async function resolveUser(session: WorkspaceSession, query: string) {
+  if (query.toLowerCase() === "me") return session.linearClient.viewer;
   return resolveFrom(
     query,
     "user",
-    (id) => client().user(id),
-    async () => (await client().users({ first: 250 })).nodes,
+    (id) => session.linearClient.user(id),
+    async () => (await session.linearClient.users({ first: 250 })).nodes,
   );
 }
 
-export async function resolveDocument(query: string) {
+export async function resolveDocument(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "document",
-    (id) => client().document(id),
-    async () => (await client().documents({ first: 250 })).nodes,
+    (id) => session.linearClient.document(id),
+    async () => (await session.linearClient.documents({ first: 250 })).nodes,
   );
 }
 
-export async function resolveReleasePipeline(query: string) {
+export async function resolveReleasePipeline(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "release pipeline",
-    (id) => client().releasePipeline(id),
-    async () => (await client().releasePipelines({ first: 250 })).nodes,
+    (id) => session.linearClient.releasePipeline(id),
+    async () => (await session.linearClient.releasePipelines({ first: 250 })).nodes,
   );
 }
 
-export async function resolveRelease(query: string) {
+export async function resolveRelease(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "release",
-    (id) => client().release(id),
-    async () => (await client().releases({ first: 250 })).nodes,
+    (id) => session.linearClient.release(id),
+    async () => (await session.linearClient.releases({ first: 250 })).nodes,
   );
 }
 
-export async function resolveCycle(query: string, teamQuery?: string) {
-  const team = teamQuery ? await resolveTeam(teamQuery) : undefined;
-  const cycles = team ? (await team.cycles({ first: 250 })).nodes : (await client().cycles({ first: 250 })).nodes;
+export async function resolveCycle(session: WorkspaceSession, query: string, teamQuery?: string) {
+  const team = teamQuery ? await resolveTeam(session, teamQuery) : undefined;
+  const cycles = team
+    ? (await team.cycles({ first: 250 })).nodes
+    : (await session.linearClient.cycles({ first: 250 })).nodes;
   const numericQuery = Number(query);
   const matches = cycles.filter(
     (cycle) =>
@@ -198,18 +201,18 @@ export async function resolveCycle(query: string, teamQuery?: string) {
   throw new Error(`No cycle found for "${query}".`);
 }
 
-export async function resolveMilestone(projectQuery: string, milestoneQuery: string) {
-  const project = await resolveProject(projectQuery);
+export async function resolveMilestone(session: WorkspaceSession, projectQuery: string, milestoneQuery: string) {
+  const project = await resolveProject(session, projectQuery);
   const milestones = (await project.projectMilestones({ first: 250 })).nodes;
   return findExact(milestones, milestoneQuery, "project milestone");
 }
 
-export async function resolveIssueLabel(query: string) {
+export async function resolveIssueLabel(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "issue label",
-    (id) => client().issueLabel(id),
-    async () => (await client().issueLabels({ first: 250 })).nodes,
+    (id) => session.linearClient.issueLabel(id),
+    async () => (await session.linearClient.issueLabels({ first: 250 })).nodes,
   );
 }
 
@@ -218,14 +221,14 @@ export async function resolveIssueLabel(query: string) {
  *
  * Label names repeat across teams, so the workspace-wide `resolveIssueLabel` rejects a name like "Bug" that is unambiguous for the issue's team.
  */
-export async function resolveIssueLabelForTeam(query: string, teamId: string) {
+export async function resolveIssueLabelForTeam(session: WorkspaceSession, query: string, teamId: string) {
   return resolveFrom(
     query,
     "issue label",
-    (id) => client().issueLabel(id),
+    (id) => session.linearClient.issueLabel(id),
     async () =>
       (
-        await client().issueLabels({
+        await session.linearClient.issueLabels({
           first: 250,
           filter: { or: [{ team: { id: { eq: teamId } } }, { team: { null: true } }] },
         })
@@ -233,30 +236,30 @@ export async function resolveIssueLabelForTeam(query: string, teamId: string) {
   );
 }
 
-export async function resolveProjectLabel(query: string) {
+export async function resolveProjectLabel(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "project label",
-    (id) => client().projectLabel(id),
-    async () => (await client().projectLabels({ first: 250 })).nodes,
+    (id) => session.linearClient.projectLabel(id),
+    async () => (await session.linearClient.projectLabels({ first: 250 })).nodes,
   );
 }
 
-export async function resolveInitiativeLabel(query: string) {
+export async function resolveInitiativeLabel(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "initiative label",
-    (id) => client().initiativeLabel(id),
-    async () => (await client().initiativeLabels({ first: 250 })).nodes,
+    (id) => session.linearClient.initiativeLabel(id),
+    async () => (await session.linearClient.initiativeLabels({ first: 250 })).nodes,
   );
 }
 
-export async function resolveProjectStatus(query: string) {
+export async function resolveProjectStatus(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "project status",
-    (id) => client().projectStatus(id),
-    async () => (await client().projectStatuses({ first: 250 })).nodes,
+    (id) => session.linearClient.projectStatus(id),
+    async () => (await session.linearClient.projectStatuses({ first: 250 })).nodes,
   );
 }
 
@@ -271,12 +274,12 @@ export function afterDate(value?: string): Date | undefined {
   return date;
 }
 
-export async function resolveReleaseNote(query: string) {
+export async function resolveReleaseNote(session: WorkspaceSession, query: string) {
   return resolveFrom(
     query,
     "release note",
-    (id) => client().releaseNote(id),
-    async () => (await client().releaseNotes({ first: 250 })).nodes,
+    (id) => session.linearClient.releaseNote(id),
+    async () => (await session.linearClient.releaseNotes({ first: 250 })).nodes,
   );
 }
 
