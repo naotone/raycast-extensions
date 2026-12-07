@@ -82,17 +82,17 @@ test("user mentions carry stable IDs, the name, and avatars without SDK methods"
   assert.equal(fallback.icon, "person");
 });
 
-test("issue mentions show the title with the identifier beside it", () => {
-  const icon = "document";
+test("issue mentions show the identifier and status beside the workspace icon", () => {
+  const icon = "file:///workspace/alpha-initials.svg";
   const [mention] = toIssueMentions(workspaceId, [issue], () => icon);
   assert.deepEqual(mention, {
     title: "Fix sign-in",
     uri: `linear://workspaces/${workspaceId}/issues/${issueId}`,
-    description: "ENG-42",
+    description: "ENG-42 • In Progress",
     icon,
   });
   const [unassigned] = toIssueMentions(workspaceId, [{ ...issue, assignee: undefined, project: undefined }], () => icon);
-  assert.equal(unassigned.description, "ENG-42");
+  assert.equal(unassigned.description, "ENG-42 • In Progress");
 });
 
 test("both mention lists are bounded and support no matches", () => {

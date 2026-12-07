@@ -10,7 +10,7 @@ import { StateType } from "../helpers/states";
 import useIssueDetail from "../hooks/useIssueDetail";
 import useStates from "../hooks/useStates";
 
-import { useWorkspace } from "./WorkspaceContext";
+import { useWorkspace, useWorkspaceBrand } from "./WorkspaceContext";
 
 type CreateSubIssues = {
   issue: IssueResult;
@@ -25,7 +25,7 @@ type SubIssue = {
 
 export default function CreateSubIssues({ issue: initialIssue }: CreateSubIssues) {
   const session = useWorkspace();
-  const { workspace } = session;
+  const { workspace, icon } = useWorkspaceBrand();
   const { pop } = useNavigation();
   const { states } = useStates(initialIssue.team.id);
 
@@ -132,9 +132,15 @@ Break down the Linear issue with this title: "${issue.title}"`,
       {subIssues?.map((issue) => (
         <List.Item
           key={issue.id}
-          icon={issue.selected ? { source: Icon.CheckCircle, tintColor: Color.Green } : Icon.Circle}
+          icon={{ value: icon, tooltip: workspace.name }}
           title={issue.title}
           subtitle={issue.description}
+          accessories={[
+            {
+              icon: issue.selected ? { source: Icon.CheckCircle, tintColor: Color.Green } : Icon.Circle,
+              tooltip: issue.selected ? "Selected" : "Unselected",
+            },
+          ]}
           actions={
             <ActionPanel>
               <Action

@@ -43,10 +43,7 @@ export function toUserMentions<T extends MentionUser>(
 
 type MentionIssue = Pick<IssueResult, "id" | "identifier" | "title" | "state" | "project" | "assignee">;
 
-/**
- * An issue row: its title, its identifier beside it, and its status as the icon in its state's
- * color. Project and assignee reach AI through the issue read, not the row.
- */
+/** The description keeps the issue identifier and status alongside the icon. */
 export function toIssueMentions<T extends MentionIssue>(
   workspaceId: string,
   issues: readonly T[],
@@ -54,7 +51,7 @@ export function toIssueMentions<T extends MentionIssue>(
 ) {
   return issues.slice(0, 50).map((issue) => ({
     title: issue.title,
-    description: issue.identifier,
+    description: [issue.identifier, issue.state.name].filter(Boolean).join(" • "),
     uri: mentionURI(workspaceId, "issues", issue.id),
     icon: icon(issue),
   }));

@@ -1,11 +1,15 @@
 import { Action, ActionPanel, Icon, useNavigation } from "@raycast/api";
+import { usePromise } from "@raycast/utils";
 import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 
 import { launchWorkspaceManager } from "../workspaces/actions";
 import type { WorkspaceSession } from "../workspaces/connection";
+import { loadWorkspaceImages } from "../workspaces/workspaceLogo";
 import type { Workspace } from "../workspaces/workspaceStore";
 
 const WorkspaceContext = createContext<WorkspaceSession | null>(null);
+const WorkspaceImages = createContext<Awaited<ReturnType<typeof loadWorkspaceImages>> | undefined>(undefined);
+const workspaceImages = new WeakMap<Workspace, ReturnType<typeof loadWorkspaceImages>>();
 
 export const WorkspaceReadContext = createContext<{
   entries: Workspace[];
@@ -14,7 +18,34 @@ export const WorkspaceReadContext = createContext<{
 } | null>(null);
 
 export function WorkspaceProvider({ session, children }: { session: WorkspaceSession; children: ReactNode }) {
-  return <WorkspaceContext.Provider value={session}>{children}</WorkspaceContext.Provider>;
+  const { workspace } = session;
+  const version = workspace.credentialVersion;
+  const { data } = usePromise(
+    async (key: string) => {
+      const request = workspaceImages.get(workspace) ?? loadWorkspaceImages(session);
+      workspaceImages.set(workspace, request);
+      return { version: key, images: await request };
+    },
+    [version],
+  );
+  return (
+    <WorkspaceContext.Provider value={session}>
+      <WorkspaceImages.Provider value={data?.version === version ? data.images : undefined}>
+        {children}
+      </WorkspaceImages.Provider>
+    </WorkspaceContext.Provider>
+  );
+}
+
+export function useWorkspaceBrand() {
+  const { workspace } = useWorkspace();
+  const { logo, fallback } = useContext(WorkspaceImages) ?? {};
+  const imageUrl = logo ?? fallback;
+  return {
+    workspace,
+    imageUrl,
+    icon: imageUrl ? { source: imageUrl, fallback: (logo ? fallback : undefined) ?? Icon.Building } : Icon.Building,
+  };
 }
 
 export function useWorkspace() {

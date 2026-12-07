@@ -7,7 +7,7 @@ import { updateNotification } from "./api/updateNotification";
 import IssueDetail from "./components/IssueDetail";
 import OpenInLinear from "./components/OpenInLinear";
 import View from "./components/View";
-import { SwitchWorkspaceAction, useWorkspace, WorkspacePush } from "./components/WorkspaceContext";
+import { SwitchWorkspaceAction, useWorkspace, useWorkspaceBrand, WorkspacePush } from "./components/WorkspaceContext";
 import { WorkspaceQueryList } from "./components/WorkspaceQueryList";
 import { WorkspaceReadView } from "./components/WorkspaceReadView";
 import { getBotIcon } from "./helpers/bots";
@@ -34,7 +34,7 @@ function NotificationSections({
   "urlKey" | "readNotifications" | "unreadNotifications" | "mutateNotifications"
 > & { combined?: boolean }) {
   const session = useWorkspace();
-  const { workspace } = session;
+  const { workspace, icon } = useWorkspaceBrand();
 
   const { priorities } = usePriorities();
   const { me } = useMe();
@@ -266,13 +266,18 @@ function NotificationSections({
                   id={issueRowIdentity(workspace, notification.id)}
                   keywords={keywords}
                   icon={
-                    notification.actor
-                      ? getUserIcon(notification.actor)
-                      : notification.botActor
-                        ? getBotIcon(notification.botActor)
-                        : "linear-app-icon.png"
+                    notification.issue
+                      ? { value: icon, tooltip: workspace.name }
+                      : notification.actor
+                        ? getUserIcon(notification.actor)
+                        : notification.botActor
+                          ? getBotIcon(notification.botActor)
+                          : "linear-app-icon.png"
                   }
                   accessories={[
+                    ...(notification.issue && notification.actor
+                      ? [{ icon: getUserIcon(notification.actor), tooltip: notification.actor.displayName }]
+                      : []),
                     {
                       date: createdAt,
                       tooltip: `${format(createdAt, "EEEE d MMMM yyyy 'at' HH:mm")}`,

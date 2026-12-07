@@ -26,7 +26,7 @@ import useTeams from "../hooks/useTeams";
 import useUsers from "../hooks/useUsers";
 
 import { CreateIssueValues } from "./CreateIssueForm";
-import { useWorkspace } from "./WorkspaceContext";
+import { useWorkspace, useWorkspaceBrand } from "./WorkspaceContext";
 
 type EditIssueFormProps = {
   issue: IssueResult;
@@ -38,6 +38,7 @@ type EditIssueFormProps = {
 
 export default function EditIssueForm(props: EditIssueFormProps) {
   const session = useWorkspace();
+  const { icon: workspaceIcon } = useWorkspaceBrand();
   const { pop } = useNavigation();
 
   const { issue, isLoadingIssue, mutateDetail } = useIssueDetail(props.issue);
@@ -325,10 +326,10 @@ export default function EditIssueForm(props: EditIssueFormProps) {
           {issues.map((issue) => {
             return (
               <Form.Dropdown.Item
-                title={`${issue.identifier} - ${issue.title}`}
+                title={`${issue.identifier} - ${issue.title} • ${issue.state.name}`}
                 value={issue.id}
                 key={issue.id}
-                icon={getStatusIcon(issue.state)}
+                icon={workspaceIcon}
               />
             );
           })}

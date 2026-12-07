@@ -16,7 +16,7 @@ import { issueRowIdentity } from "../workspaces/issueBranding";
 import IssueActions from "./IssueActions";
 import IssueDetail from "./IssueDetail";
 import OpenInLinear from "./OpenInLinear";
-import { SwitchWorkspaceAction, useWorkspace, WorkspacePush } from "./WorkspaceContext";
+import { SwitchWorkspaceAction, useWorkspaceBrand, WorkspacePush } from "./WorkspaceContext";
 
 type IssueListItemProps = {
   issue: IssueResult;
@@ -27,7 +27,7 @@ type IssueListItemProps = {
 };
 
 export default function IssueListItem({ issue, mutateList, mutateSubIssues, priorities, me }: IssueListItemProps) {
-  const { workspace } = useWorkspace();
+  const { workspace, icon } = useWorkspaceBrand();
   const { primaryAction } = getPreferenceValues<Preferences>();
   const keywords = [issue.identifier, issue.state.name, issue.priorityLabel, workspace.name];
 
@@ -93,10 +93,13 @@ export default function IssueListItem({ issue, mutateList, mutateSubIssues, prio
     <List.Item
       id={issueRowIdentity(workspace, issue.id)}
       title={issue.title}
-      icon={{ value: { source: priorityIcons[issue.priority] }, tooltip: `Priority: ${issue.priorityLabel}` }}
+      icon={{ value: icon, tooltip: workspace.name }}
       subtitle={issue.identifier}
       keywords={keywords}
-      accessories={accessories}
+      accessories={[
+        { icon: { source: priorityIcons[issue.priority] }, tooltip: `Priority: ${issue.priorityLabel}` },
+        ...accessories,
+      ]}
       actions={
         <ActionPanel title={issue.identifier}>
           {openInLinearFirst ? <OpenInLinear title="Open Issue" url={issue.url} /> : null}

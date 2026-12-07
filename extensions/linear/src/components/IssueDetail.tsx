@@ -13,8 +13,10 @@ import { getProjectIcon } from "../helpers/projects";
 import { getStatusIcon } from "../helpers/states";
 import { getUserIcon } from "../helpers/users";
 import useIssueDetail from "../hooks/useIssueDetail";
+import { issueHeading } from "../workspaces/issueBranding";
 
 import IssueActions from "./IssueActions";
+import { useWorkspaceBrand } from "./WorkspaceContext";
 
 type IssueDetailProps = {
   issue: IssueResult;
@@ -26,8 +28,9 @@ type IssueDetailProps = {
 
 export default function IssueDetail({ issue: existingIssue, mutateList, priorities, me }: IssueDetailProps) {
   const { issue, isLoadingIssue, mutateDetail } = useIssueDetail(existingIssue);
+  const { workspace, imageUrl, icon } = useWorkspaceBrand();
 
-  let markdown = `# ${issue?.title}`;
+  let markdown = issueHeading(workspace, issue.title, imageUrl);
 
   if (issue?.description) {
     markdown += `\n\n${issue.description}`;
@@ -48,6 +51,7 @@ export default function IssueDetail({ issue: existingIssue, mutateList, prioriti
         ? {
             metadata: (
               <Detail.Metadata>
+                <Detail.Metadata.Label title="Workspace" text={workspace.name} icon={icon} />
                 <Detail.Metadata.Label title="Status" text={issue.state.name} icon={getStatusIcon(issue.state)} />
 
                 <Detail.Metadata.Label
@@ -121,12 +125,12 @@ export default function IssueDetail({ issue: existingIssue, mutateList, prioriti
 
                 <Detail.Metadata.Label
                   title="Parent Issue"
-                  text={issue.parent ? issue.parent.title : "No Issue"}
-                  icon={
+                  text={
                     issue.parent
-                      ? getStatusIcon(issue.parent.state)
-                      : { source: { light: "light/backlog.svg", dark: "dark/backlog.svg" } }
+                      ? [issue.parent.title, issue.parent.state.name].filter(Boolean).join(" • ")
+                      : "No Issue"
                   }
+                  icon={issue.parent ? icon : { source: { light: "light/backlog.svg", dark: "dark/backlog.svg" } }}
                 />
 
                 {!!relatedIssues && relatedIssues.length > 0 ? (

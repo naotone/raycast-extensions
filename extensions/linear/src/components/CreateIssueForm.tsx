@@ -42,7 +42,7 @@ import { workspaceErrorAction } from "../workspaces/actions";
 import { workspaceDraftKey } from "../workspaces/drafts";
 
 import IssueDetail from "./IssueDetail";
-import { SwitchWorkspaceAction, useWorkspace, useWorkspaceNavigation } from "./WorkspaceContext";
+import { SwitchWorkspaceAction, useWorkspace, useWorkspaceBrand, useWorkspaceNavigation } from "./WorkspaceContext";
 
 type CreateIssueFormProps = {
   assigneeId?: string;
@@ -117,6 +117,7 @@ function getCopyToastAction(copyToastAction: Preferences.CreateIssue["copyToastA
 
 export default function CreateIssueForm(props: CreateIssueFormProps) {
   const session = useWorkspace();
+  const { icon: workspaceIcon } = useWorkspaceBrand();
   const { push } = useWorkspaceNavigation();
   const { autofocusField, copyToastAction } = getPreferenceValues<Preferences.CreateIssue>();
   const [workspaceDefaults, saveDefaults] = useWorkspaceSetting<IssueDefaults>("create-issue-defaults", {});
@@ -714,10 +715,10 @@ export default function CreateIssueForm(props: CreateIssueFormProps) {
           {issues.map((issue) => {
             return (
               <Form.Dropdown.Item
-                title={`${issue.identifier} - ${issue.title}`}
+                title={`${issue.identifier} - ${issue.title} • ${issue.state.name}`}
                 value={issue.id}
                 key={issue.id}
-                icon={getStatusIcon(issue.state)}
+                icon={workspaceIcon}
               />
             );
           })}

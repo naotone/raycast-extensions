@@ -2,8 +2,8 @@ import { Action, ActionPanel } from "@raycast/api";
 import { useState } from "react";
 
 import { getLastCreatedIssues, IssueResult } from "../../api/getIssues";
-import { getStatusIcon } from "../../helpers/states";
 import useIssues from "../../hooks/useIssues";
+import { useWorkspaceBrand } from "../WorkspaceContext";
 
 import { UpdateIssueParams } from "./IssueActions";
 
@@ -15,6 +15,7 @@ export default function ParentIssueSubmenus({
   updateIssue: (params: UpdateIssueParams) => void;
 }) {
   const [load, setLoad] = useState(false);
+  const { icon: workspaceIcon } = useWorkspaceBrand();
   const { issues, isLoadingIssues } = useIssues("getLastCreatedIssues", getLastCreatedIssues, [], { execute: load });
 
   const currentParent = issue.parent;
@@ -61,8 +62,8 @@ export default function ParentIssueSubmenus({
               <Action
                 key={issue.id}
                 autoFocus={issue.id === parentIssueId}
-                title={`${issue.identifier} - ${issue.title}`}
-                icon={getStatusIcon(issue.state)}
+                title={`${issue.identifier} - ${issue.title} • ${issue.state.name}`}
+                icon={workspaceIcon}
                 onAction={() => setParentIssue(issue)}
               />
             );
