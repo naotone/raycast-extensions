@@ -8,15 +8,31 @@ Search and browse your connected Linear workspaces together in Raycast on macOS 
 
 ## Install the local extension
 
-From the fork, install the locked dependencies and run Raycast's development command.
+Install Git and Node.js 22.22.2 or later. Open Raycast and sign in before installing the extension.
+
+Open a terminal in the directory where you want to keep the checkout and run these commands.
 
 ```sh
-cd extensions/linear
-npm ci
-npm run dev
+git clone --depth 1 --filter=blob:none --sparse -b naotone/feat-linear-multi-workspace https://github.com/naotone/raycast-extensions.git raycast-linear-multi-workspace
+cd raycast-linear-multi-workspace
+git sparse-checkout set extensions/linear
+npm --prefix extensions/linear ci
+npm --prefix extensions/linear run dev
 ```
 
+After the build completes and **Linear Multi-Workspace** appears in Raycast, press `Ctrl+C` in the terminal. The extension is available in Raycast after the development process stops. [Raycast development guide](https://developers.raycast.com/basics/create-your-first-extension#use-your-extension)
+
 Search for **Manage Linear Workspaces** under **Linear Multi-Workspace**. To update an existing Raycast shortcut or Quicklink, pick the matching command from this extension and use Raycast's **Copy Deeplink** action. The fork's manifest name is `linear-multi-workspace`.
+
+## Update the local extension
+
+When a new version is pushed to the distribution branch, open a terminal in the same `raycast-linear-multi-workspace` directory and run these commands.
+
+```sh
+git pull --ff-only
+npm --prefix extensions/linear ci
+npm --prefix extensions/linear run dev
+```
 
 ## Connect workspaces and set a default
 
