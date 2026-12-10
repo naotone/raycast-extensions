@@ -843,10 +843,10 @@ test("a legacy connection loads only its own logo without key reentry and falls 
 
 test("a reopened command loads a newly added logo with the existing API key", async (t) => {
   const { api, calls, images, load, logos, runtime } = fixture(t);
-  const { loadWorkspaceImages } = load<typeof import("../src/workspaces/workspaceLogo.ts")>("workspaces/workspaceLogo");
+  const artwork = load<typeof import("../src/workspaces/workspaceLogo.ts")>("workspaces/workspaceLogo");
   const alpha = await api.workspaces.register("test-key-a");
   type Session = import("../src/workspaces/connection.ts").WorkspaceSession;
-  let request: Promise<{ images: Awaited<ReturnType<typeof loadWorkspaceImages>> }>;
+  let request: Promise<{ images: Awaited<ReturnType<typeof artwork.loadWorkspaceImages>> }>;
   const ui = runtime({
     "react/jsx-runtime": { jsx: () => null },
     react: { createContext: () => ({ Provider: null }) },
@@ -857,7 +857,7 @@ test("a reopened command loads a newly added logo with the existing API key", as
       },
     },
     "../workspaces/actions": {},
-    "../workspaces/workspaceLogo": { loadWorkspaceImages },
+    "../workspaces/workspaceLogo": artwork,
   });
   const { WorkspaceProvider } =
     ui<typeof import("../src/components/WorkspaceContext.tsx")>("components/WorkspaceContext.tsx");
@@ -887,6 +887,70 @@ test("a reopened command loads a newly added logo with the existing API key", as
   assert.equal(after.fallback, before.fallback);
   assert.equal((await api.workspaces.snapshot()).entries[0].logoUrl, source);
   assert.deepEqual(calls.slice(beforeReopen).map(({ key }) => key), ["test-key-a"]);
+});
+
+test("a reopened issue view shows cached workspace artwork before the refresh completes", async (t) => {
+  const { api, calls, images, intercept, load, logos, runtime } = fixture(t);
+  const artwork = load<typeof import("../src/workspaces/workspaceLogo.ts")>("workspaces/workspaceLogo");
+  const originalUrl = "https://logos.example/initial.svg";
+  const updatedUrl = "https://logos.example/updated.svg";
+  logos.set(organizationA, originalUrl);
+  for (const [url, color] of [[originalUrl, "blue"], [updatedUrl, "green"]]) {
+    images.set(url, () => new Response(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="${color}"/></svg>`,
+      { headers: { "content-type": "image/svg+xml" } },
+    ));
+  }
+  const alpha = await api.workspaces.register("test-key-a");
+  const beta = await api.workspaces.register("test-key-b");
+  const cachedAlpha = await artwork.loadWorkspaceImages(await api.connectWorkspace(alpha));
+  const cachedBeta = await artwork.loadWorkspaceImages(await api.connectWorkspace(beta));
+  assert.ok(cachedAlpha.logo);
+  assert.ok(cachedBeta.fallback);
+  const reopenedAlpha = await api.openWorkspace({ workspaceId: alpha.id });
+  const reopenedBeta = await api.openWorkspace({ workspaceId: beta.id });
+
+  const pending = Promise.withResolvers<void>();
+  logos.set(alpha.id, updatedUrl);
+  intercept.beforeResponse = async ({ key, query }) => {
+    if (key === "test-key-a" && query.includes("query WorkspaceLogo")) await pending.promise;
+  };
+  type Element = { props: Record<string, unknown> };
+  type Artwork = Awaited<ReturnType<typeof artwork.loadWorkspaceImages>>;
+  const jsx = (_type: unknown, props: Element["props"]): Element => ({ props });
+  const requests: Promise<{ images: Artwork }>[] = [];
+  const ui = runtime({
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: { createContext: () => ({ Provider: null }) },
+    "@raycast/utils": {
+      usePromise: (fn: (version: string) => Promise<{ images: Artwork }>, [version]: [string]) => {
+        requests.push(fn(version));
+        return {};
+      },
+    },
+    "../workspaces/actions": {},
+    "../workspaces/workspaceLogo": artwork,
+  });
+  const { WorkspaceProvider } = ui<typeof import("../src/components/WorkspaceContext.tsx")>("components/WorkspaceContext.tsx");
+  function firstPaint(session: typeof reopenedAlpha) {
+    const view = WorkspaceProvider({ session, children: null }) as unknown as Element;
+    return (view.props.children as Element).props.value;
+  }
+
+  try {
+    assert.deepEqual(firstPaint(reopenedAlpha), cachedAlpha);
+    assert.deepEqual(firstPaint(reopenedBeta), cachedBeta);
+  } finally {
+    pending.resolve();
+    await Promise.all(requests);
+  }
+  const refreshed = (await requests[0]).images;
+  assert.notEqual(refreshed.logo, cachedAlpha.logo);
+  assert.equal(refreshed.fallback, cachedAlpha.fallback);
+  const afterRefresh = calls.length;
+  assert.deepEqual(firstPaint(reopenedAlpha), refreshed);
+  await requests.at(-1);
+  assert.equal(calls.length, afterRefresh);
 });
 
 test("logo refreshes follow changes in Linear and reuse the cached image across signatures", async (t) => {
@@ -1064,11 +1128,11 @@ test("Manage Linear Workspaces moves the selected row and keeps Add Workspace la
 
 test("issue rows and detail render their own logo or fallback and preserve titles and status", async (t) => {
   const { api, load, runtime } = fixture(t);
-  const { loadWorkspaceImages } = load<typeof import("../src/workspaces/workspaceLogo.ts")>("workspaces/workspaceLogo");
+  const artwork = load<typeof import("../src/workspaces/workspaceLogo.ts")>("workspaces/workspaceLogo");
   const alpha = await api.workspaces.register("test-key-a");
   const beta = await api.workspaces.register("test-key-b");
   const logo = "file:///workspace/alpha.png";
-  const { fallback } = await loadWorkspaceImages(await api.connectWorkspace(beta));
+  const { fallback } = await artwork.loadWorkspaceImages(await api.connectWorkspace(beta));
   assert.ok(fallback);
   type Element = { type: string | symbol; props: Record<string, unknown> };
   type Context = { Provider: symbol; value: unknown };
@@ -1096,7 +1160,7 @@ test("issue rows and detail render their own logo or fallback and preserve title
       Icon: { Building: "building" },
     },
     "../workspaces/actions": {},
-    "../workspaces/workspaceLogo": { loadWorkspaceImages },
+    "../workspaces/workspaceLogo": artwork,
     "./IssueActions": issueActions,
     "./OpenInLinear": { default: "OpenInLinear", __esModule: true },
     "../hooks/useIssueDetail": { default: (issue: unknown) => ({ issue }), __esModule: true },

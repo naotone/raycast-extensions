@@ -4,12 +4,13 @@ import { createContext, useContext, type ComponentProps, type ReactNode } from "
 
 import { launchWorkspaceManager } from "../workspaces/actions";
 import type { WorkspaceSession } from "../workspaces/connection";
-import { loadWorkspaceImages } from "../workspaces/workspaceLogo";
+import { loadWorkspaceImages, readCachedWorkspaceImages } from "../workspaces/workspaceLogo";
 import type { Workspace } from "../workspaces/workspaceStore";
 
 const WorkspaceContext = createContext<WorkspaceSession | null>(null);
-const WorkspaceImages = createContext<Awaited<ReturnType<typeof loadWorkspaceImages>> | undefined>(undefined);
-const workspaceImages = new WeakMap<Workspace, ReturnType<typeof loadWorkspaceImages>>();
+type WorkspaceImageSet = Awaited<ReturnType<typeof loadWorkspaceImages>>;
+const WorkspaceImages = createContext<WorkspaceImageSet | undefined>(undefined);
+const workspaceImages = new WeakMap<Workspace, { images: WorkspaceImageSet; request?: Promise<WorkspaceImageSet> }>();
 
 export const WorkspaceReadContext = createContext<{
   entries: Workspace[];
@@ -20,17 +21,21 @@ export const WorkspaceReadContext = createContext<{
 export function WorkspaceProvider({ session, children }: { session: WorkspaceSession; children: ReactNode }) {
   const { workspace } = session;
   const version = workspace.credentialVersion;
+  const entry = workspaceImages.get(workspace) ?? { images: readCachedWorkspaceImages(workspace) };
+  workspaceImages.set(workspace, entry);
   const { data } = usePromise(
     async (key: string) => {
-      const request = workspaceImages.get(workspace) ?? loadWorkspaceImages(session);
-      workspaceImages.set(workspace, request);
-      return { version: key, images: await request };
+      entry.request ??= loadWorkspaceImages(session).then((images) => {
+        entry.images = images;
+        return images;
+      });
+      return { version: key, images: await entry.request };
     },
     [version],
   );
   return (
     <WorkspaceContext.Provider value={session}>
-      <WorkspaceImages.Provider value={data?.version === version ? data.images : undefined}>
+      <WorkspaceImages.Provider value={data?.version === version ? data.images : entry.images}>
         {children}
       </WorkspaceImages.Provider>
     </WorkspaceContext.Provider>

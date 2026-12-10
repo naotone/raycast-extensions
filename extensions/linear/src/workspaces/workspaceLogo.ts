@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -158,19 +159,32 @@ async function saveIcon(
   return pathToFileURL(path).href;
 }
 
-async function saveImage(workspace: WorkspaceRef, source: string) {
-  const url = new URL(source);
+function logoAsset(source?: string | null) {
+  if (!source) return undefined;
+  let url: URL;
+  try {
+    url = new URL(source);
+  } catch {
+    return undefined;
+  }
   if (url.protocol !== "https:" || url.username || url.password) return undefined;
   // Files in Linear storage keep the same path when their signatures change.
   const asset = url.origin === "https://uploads.linear.app" ? `${url.origin}${url.pathname}` : source;
   const digest = createHash("sha256").update(asset).digest("hex");
-  return saveIcon(workspace, `${digest}-rounded.svg`, async (directory) => {
+  return { url, digest, filename: `${digest}-rounded.svg` };
+}
+
+async function saveImage(workspace: WorkspaceRef, source: string) {
+  const asset = logoAsset(source);
+  if (!asset) return undefined;
+  const { url, digest, filename } = asset;
+  return saveIcon(workspace, filename, async (directory) => {
     const logo = (await readCachedLogo(directory, digest)) ?? (await downloadLogo(url));
     return logo && roundedLogo(logo.image, logo.mimeType);
   });
 }
 
-function saveFallbackIcon(workspace: Workspace) {
+function fallbackAsset(workspace: Workspace) {
   const hash = createHash("sha256").update(workspace.id).digest().readUInt32BE(0);
   const color = fallbackColors[hash % fallbackColors.length];
   const initials = workspaceInitials(workspace.name);
@@ -179,7 +193,30 @@ function saveFallbackIcon(workspace: Workspace) {
   <text x="48" y="63" font-family="sans-serif" font-size="42" font-weight="600" text-anchor="middle" fill="white">${initials}</text>
 </svg>`;
   const digest = createHash("sha256").update(svg).digest("hex");
-  return saveIcon(workspace, `initials-${digest}.svg`, () => svg);
+  return { svg, filename: `initials-${digest}.svg` };
+}
+
+function saveFallbackIcon(workspace: Workspace) {
+  const { svg, filename } = fallbackAsset(workspace);
+  return saveIcon(workspace, filename, () => svg);
+}
+
+function cachedIconUrl(directory: string, filename: string) {
+  const path = join(directory, filename);
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() ? pathToFileURL(path).href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function readCachedWorkspaceImages(workspace: Workspace) {
+  const directory = workspaceLogoDirectory(workspace);
+  const logo = logoAsset(workspace.logoUrl);
+  return {
+    logo: logo && cachedIconUrl(directory, logo.filename),
+    fallback: cachedIconUrl(directory, fallbackAsset(workspace).filename),
+  };
 }
 
 export async function loadWorkspaceLogo(session: WorkspaceSession) {
