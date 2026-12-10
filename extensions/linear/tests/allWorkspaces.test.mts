@@ -6,6 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
+import type { IssueResult } from "../src/api/getIssues.ts";
 import type { Workspace, WorkspaceSnapshot } from "../src/workspaces/workspaceStore.ts";
 
 const root = fileURLToPath(new URL("../src/", import.meta.url));
@@ -78,6 +79,110 @@ test("canceled searches and superseded pages cannot publish or cache old data", 
   await refresh;
   assert.equal(controller.rows()[0].data, undefined);
   assert.equal(cached, 0);
+});
+
+function datedIssue(id: string, updated: number, created: number) {
+  return {
+    id,
+    title: "Same title",
+    identifier: "ENG-1",
+    updatedAt: new Date(Date.UTC(2026, 11, updated)),
+    createdAt: new Date(Date.UTC(2026, 10, created)),
+  } as IssueResult;
+}
+
+test("combined issue pagination advances the workspace that can still have the next newest issue", async () => {
+  const load = runtime();
+  const { createWorkspacePages, appendPageById } =
+    load<typeof import("../src/workspaces/workspacePages.ts")>("workspaces/workspacePages");
+  const { mergeWorkspaceIssuePages } = load<typeof import("../src/workspaces/searchOrder.ts")>("workspaces/searchOrder");
+  const requests: [string, string | undefined][] = [];
+  const controller = createWorkspacePages([alpha, beta], async (workspace, cursor) => {
+    requests.push([workspace.id, cursor]);
+    if (workspace === alpha) {
+      return cursor
+        ? { data: [datedIssue("a3", 9, 3)] }
+        : { data: [datedIssue("same-id", 12, 1), datedIssue("a2", 10, 4)], cursor: "alpha-next" };
+    }
+    return cursor
+      ? { data: [datedIssue("b3", 5, 5)] }
+      : { data: [datedIssue("same-id", 11, 8), datedIssue("b2", 8, 7)], cursor: "beta-next" };
+  }, { onChange: () => {}, append: appendPageById });
+  const combined = () => mergeWorkspaceIssuePages(controller.rows(), "updatedAt");
+  const identities = () => combined().issues.map(({ workspace, issue }) => `${workspace.id}:${issue.id}`);
+
+  await controller.refreshAll();
+  assert.deepEqual(identities(), ["org-alpha:same-id", "org-beta:same-id", "org-alpha:a2"]);
+  assert.deepEqual(combined().next, [alpha.connectionId]);
+  await controller.loadMore(combined().next);
+  assert.deepEqual(requests, [[alpha.id, undefined], [beta.id, undefined], [alpha.id, "alpha-next"]]);
+  assert.deepEqual(identities(), ["org-alpha:same-id", "org-beta:same-id", "org-alpha:a2", "org-alpha:a3", "org-beta:b2"]);
+  assert.deepEqual(combined().next, [beta.connectionId]);
+  await controller.loadMore(combined().next);
+  assert.equal(identities().at(-1), "org-beta:b3");
+  assert.deepEqual(combined().next, []);
+});
+
+test("revalidating an edited workspace preserves the combined list through its previously visible date", async () => {
+  const load = runtime();
+  const { createWorkspacePages, appendPageById } =
+    load<typeof import("../src/workspaces/workspacePages.ts")>("workspaces/workspacePages");
+  const { mergeWorkspaceIssuePages, preserveVisibleIssueRange } =
+    load<typeof import("../src/workspaces/searchOrder.ts")>("workspaces/searchOrder");
+  const requests: [string, string | undefined][] = [];
+  const nextPageStarted = Promise.withResolvers<void>();
+  const releaseNextPage = Promise.withResolvers<void>();
+  let edited = false;
+  const controller = createWorkspacePages([alpha, beta], async (workspace, cursor) => {
+    requests.push([workspace.id, cursor]);
+    if (workspace === beta) return { data: [datedIssue("b1", 11, 5), datedIssue("b2", 8, 4)] };
+    if (!cursor) {
+      const issue = datedIssue("a1", edited ? 13 : 12, 1);
+      return { data: [{ ...issue, title: edited ? "Edited title" : issue.title }, datedIssue("a2", 10, 2)], cursor: "alpha-next" };
+    }
+    if (edited) {
+      nextPageStarted.resolve();
+      await releaseNextPage.promise;
+    }
+    return { data: [datedIssue("a3", 9, 3)] };
+  }, { onChange: () => {}, append: appendPageById });
+  const combined = () => mergeWorkspaceIssuePages(controller.rows(), "updatedAt");
+  const identities = () => combined().issues.map(({ issue }) => issue.id);
+  const expected = ["a1", "b1", "a2", "a3", "b2"];
+
+  await controller.refreshAll();
+  await controller.loadMore(combined().next);
+  assert.deepEqual(identities(), expected);
+
+  edited = true;
+  const refresh = controller.refresh(alpha, preserveVisibleIssueRange(controller.rows, "updatedAt"));
+  try {
+    await Promise.race([nextPageStarted.promise, refresh]);
+    assert.deepEqual(identities(), expected);
+  } finally {
+    releaseNextPage.resolve();
+    await refresh;
+  }
+  assert.deepEqual(identities(), expected);
+  assert.equal(combined().issues[0].issue.title, "Edited title");
+  assert.deepEqual(requests.slice(3), [[alpha.id, undefined], [alpha.id, "alpha-next"]]);
+});
+
+test("combined sorting changes the leading issue and preserves ready workspaces during a delay or failure", () => {
+  const load = runtime();
+  const { mergeWorkspaceIssuePages } = load<typeof import("../src/workspaces/searchOrder.ts")>("workspaces/searchOrder");
+  const { WorkspaceError } = load<typeof import("../src/workspaces/workspaceStore.ts")>("workspaces/workspaceStore");
+  const first = { workspace: alpha, data: [datedIssue("issue-a", 12, 1)], revision: 1, loading: false };
+  const second = { workspace: beta, data: [datedIssue("issue-b", 11, 8)], revision: 1, loading: false };
+
+  assert.deepEqual(mergeWorkspaceIssuePages([first, second], "updatedAt").issues.map(({ workspace }) => workspace), [alpha, beta]);
+  assert.deepEqual(mergeWorkspaceIssuePages([first, second], "createdAt").issues.map(({ workspace }) => workspace), [beta, alpha]);
+  const pending = { workspace: beta, revision: 0, loading: true };
+  assert.deepEqual(mergeWorkspaceIssuePages([first, pending], "createdAt").issues.map(({ workspace }) => workspace), [alpha]);
+  const failed = { ...second, cursor: "bad-cursor", error: new WorkspaceError("authentication", "Update key") };
+  const surviving = mergeWorkspaceIssuePages([first, failed], "createdAt");
+  assert.deepEqual(surviving.issues.map(({ workspace }) => workspace), [alpha]);
+  assert.deepEqual(surviving.next, []);
 });
 
 test("issue branding is attached to its connection and leaves the original title intact", () => {

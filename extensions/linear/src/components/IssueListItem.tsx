@@ -3,7 +3,7 @@ import { List, Icon, ActionPanel, getPreferenceValues } from "@raycast/api";
 import { MutatePromise } from "@raycast/utils";
 import { format } from "date-fns";
 
-import { IssueResult } from "../api/getIssues";
+import type { IssueDateOrder, IssueResult } from "../api/getIssues";
 import { formatCycle } from "../helpers/cycles";
 import { getDateIcon } from "../helpers/dates";
 import { getEstimateLabel } from "../helpers/estimates";
@@ -24,9 +24,19 @@ type IssueListItemProps = {
   mutateSubIssues?: MutatePromise<IssueResult[] | undefined>;
   priorities: IssuePriorityValue[] | undefined;
   me: User | undefined;
+  showWorkspaceName?: boolean;
+  orderBy?: IssueDateOrder;
 };
 
-export default function IssueListItem({ issue, mutateList, mutateSubIssues, priorities, me }: IssueListItemProps) {
+export default function IssueListItem({
+  issue,
+  mutateList,
+  mutateSubIssues,
+  priorities,
+  me,
+  showWorkspaceName,
+  orderBy = "updatedAt",
+}: IssueListItemProps) {
   const { workspace, icon } = useWorkspaceBrand();
   const { primaryAction } = getPreferenceValues<Preferences>();
   const keywords = [issue.identifier, issue.state.name, issue.priorityLabel, workspace.name];
@@ -35,7 +45,8 @@ export default function IssueListItem({ issue, mutateList, mutateSubIssues, prio
     keywords.push(issue.assignee.email, issue.assignee.displayName);
   }
 
-  const updatedAt = new Date(issue.updatedAt);
+  const date = new Date(issue[orderBy]);
+  const dateLabel = orderBy === "createdAt" ? "Created" : "Updated";
 
   const dueDate = issue.dueDate ? new Date(issue.dueDate) : null;
   const estimate = issue.estimate
@@ -51,8 +62,8 @@ export default function IssueListItem({ issue, mutateList, mutateSubIssues, prio
 
   const accessories: List.Item.Accessory[] = [
     {
-      date: updatedAt,
-      tooltip: `Updated: ${format(updatedAt, "EEEE d MMMM yyyy 'at' HH:mm")}`,
+      date,
+      tooltip: `${dateLabel}: ${format(date, "EEEE d MMMM yyyy 'at' HH:mm")}`,
     },
     {
       icon: dueDate ? getDateIcon(dueDate) : undefined,
@@ -94,7 +105,7 @@ export default function IssueListItem({ issue, mutateList, mutateSubIssues, prio
       id={issueRowIdentity(workspace, issue.id)}
       title={issue.title}
       icon={{ value: icon, tooltip: workspace.name }}
-      subtitle={issue.identifier}
+      subtitle={showWorkspaceName ? `${issue.identifier} • ${workspace.name}` : issue.identifier}
       keywords={keywords}
       accessories={[
         { icon: { source: priorityIcons[issue.priority] }, tooltip: `Priority: ${issue.priorityLabel}` },

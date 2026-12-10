@@ -271,6 +271,29 @@ test("managed workspace order is shared and survives key rotation, new connectio
   await assert.rejects(api.workspaces.move(beta, -1), /disconnected/);
 });
 
+test("issue browsing and term search pass the selected date order and their own cursors to Linear", async (t) => {
+  const { api, calls, intercept, load } = fixture(t);
+  const alpha = await api.workspaces.register("test-key-a");
+  const beta = await api.workspaces.register("test-key-b");
+  const { getRecentIssues, searchIssues } = load<typeof import("../src/api/getIssues.ts")>("api/getIssues");
+  intercept.beforeResponse = async ({ query }) => {
+    if (query.includes("issues(first:")) return Response.json({ data: { issues: { nodes: [], pageInfo: { hasNextPage: false } } } });
+  };
+
+  await getRecentIssues(await api.connectWorkspace(alpha), "alpha-page", "createdAt");
+  await searchIssues(await api.connectWorkspace(beta), "ENG-1", "beta-page", undefined, undefined, "updatedAt");
+  await searchIssues(await api.connectWorkspace(beta), "ENG-1");
+  const [recent, ordered, grouped] = calls.slice(-3);
+  assert.match(recent.query, /orderBy:\s*\$orderBy/);
+  assert.match(ordered.query, /orderBy:\s*\$orderBy/);
+  assert.match(ordered.query, /\bcreatedAt\b/);
+  assert.deepEqual([recent, ordered, grouped].map(({ key, variables }) => [key, variables?.after, variables?.orderBy]), [
+    ["test-key-a", "alpha-page", "createdAt"],
+    ["test-key-b", "beta-page", "updatedAt"],
+    ["test-key-b", undefined, undefined],
+  ]);
+});
+
 test("canceling a pending registration leaves the current connection and credentials alone", async (t) => {
   const { api, items, intercept } = fixture(t);
   const alpha = await api.workspaces.register("test-key-a");
@@ -1126,6 +1149,288 @@ test("Manage Linear Workspaces moves the selected row and keeps Add Workspace la
   assert.equal(popped, true);
 });
 
+test("Search Issues remembers all-workspace layout separately from its workspace filter", async (t) => {
+  const { api, runtime } = fixture(t);
+  const alpha = await api.workspaces.register("test-key-a");
+  const beta = await api.workspaces.register("test-key-b");
+  const read = { entries: [beta, alpha], scope: "all", setScope: (scope: string) => { read.scope = scope; } };
+  let layout = "grouped";
+  type Element = { type: string | ((props: Element["props"]) => Element); props: Record<string, unknown> };
+  const jsx = (type: Element["type"], props: Element["props"]): Element => ({ type, props });
+  function render(element: Element) {
+    assert.equal(typeof element.type, "function");
+    return (element.type as (props: Element["props"]) => Element)(element.props);
+  }
+  const ui = runtime({
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: { useContext: () => read, useState: () => ["ENG-1", () => {}] },
+    "@raycast/api": { getPreferenceValues: () => ({}), List: { Dropdown: { Section: "Section", Item: "Item" } } },
+    "@raycast/utils": { useCachedState: () => [layout, (value: string) => { layout = value; }] },
+    "./components/WorkspaceContext": { useWorkspace: () => ({ workspace: alpha }), WorkspaceReadContext: {} },
+    "./components/WorkspaceReadView": { WorkspaceReadView: "WorkspaceReadView" },
+    "./components/WorkspaceQueryList": { WorkspaceQueryList: "WorkspaceQueryList" },
+    "./components/CombinedWorkspaceIssues": { CombinedWorkspaceIssues: "CombinedWorkspaceIssues" },
+    "./components/WorkspaceIssueRows": {},
+    "./components/IssueListItem": {},
+    "./hooks/useMe": { default: () => ({}), __esModule: true },
+    "./hooks/usePriorities": { default: () => ({}), __esModule: true },
+    "./hooks/useSearchIssues": { default: () => ({ data: [] }), __esModule: true },
+  });
+  const { default: Command } = ui<{ default: () => Element }>("search-issues");
+  function allResults() {
+    const multiple = Command().props.multiple as (workspaces: typeof read.entries) => Element;
+    return render(multiple(read.entries));
+  }
+  const dropdown = (view: Element) => render(view.props.searchBarAccessory as Element).props;
+
+  const grouped = allResults();
+  assert.equal(grouped.type, "WorkspaceQueryList");
+  const menu = dropdown(grouped);
+  const [all, individual] = menu.children as Element[];
+  assert.deepEqual((all.props.children as Element[]).map(({ props }) => props.title), ["Grouped by Workspace", "Updated Recently", "Created Recently"]);
+  assert.deepEqual((individual.props.children as Element[]).map(({ props }) => props.value), [beta.connectionId, alpha.connectionId]);
+  const choose = menu.onChange as (value: string) => void;
+  choose("createdAt");
+  const combined = allResults();
+  assert.equal(combined.type, "CombinedWorkspaceIssues");
+  assert.equal(combined.props.orderBy, "createdAt");
+  assert.notEqual((combined.props.query as { key: string }).key, (grouped.props.query as { key: string }).key);
+  assert.equal(combined.props.searchText, "ENG-1");
+  choose(alpha.connectionId);
+  const single = render(Command().props.single as Element);
+  assert.equal(dropdown(single).value, alpha.connectionId);
+  assert.equal(layout, "createdAt");
+  choose("updatedAt");
+  assert.equal(read.scope, "all");
+  assert.equal(allResults().props.orderBy, "updatedAt");
+  read.entries = [alpha];
+  assert.equal(render(single.props.searchBarAccessory as Element), null);
+});
+
+type SearchPage = { data: { id: string; updatedAt: Date }[]; cursor?: string };
+
+async function combinedSearchFixture(
+  t: TestContext,
+  pageFor: (workspaceId: string, cursor?: string) => SearchPage | Promise<SearchPage>,
+) {
+  const { api, runtime } = fixture(t);
+  const alpha = await api.workspaces.register("test-key-a");
+  const beta = await api.workspaces.register("test-key-b");
+  type Element = { props: Record<string, unknown> };
+  const jsx = (_type: unknown, props: Element["props"]): Element => ({ props });
+  const memoSlots: unknown[] = [];
+  let hook = 0;
+  let started = false;
+  const ui = runtime({
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: {
+      useReducer: () => [0, () => {}],
+      useMemo: (fn: () => unknown) => (memoSlots[hook++] ??= fn()),
+      useEffect: (fn: () => unknown) => { if (!started) { started = true; fn(); } },
+    },
+    "@raycast/api": {
+      ActionPanel: "ActionPanel",
+      List: { Item: "Item", Section: "Section", EmptyView: "EmptyView" },
+      Cache: class { get() {} set() {} },
+    },
+    "@raycast/utils": {},
+    "./WorkspaceContext": {},
+    "./WorkspaceReadView": {},
+    "./IssueListItem": {},
+    "../workspaces/actions": {},
+    "../workspaces/connection": api,
+  });
+  const { CombinedWorkspaceIssues } = ui<{
+    CombinedWorkspaceIssues: (props: Record<string, unknown>) => Element;
+  }>("components/CombinedWorkspaceIssues");
+  const { appendPageById } = ui<typeof import("../src/workspaces/workspacePages.ts")>("workspaces/workspacePages");
+  const requests: [string, string | undefined][] = [];
+  const query = {
+    key: "combined",
+    workspaces: [alpha, beta],
+    append: appendPageById,
+    async load({ workspace }: { workspace: typeof alpha }, cursor?: string) {
+      requests.push([workspace.id, cursor]);
+      return pageFor(workspace.id, cursor);
+    },
+  };
+  function render() {
+    hook = 0;
+    const view = CombinedWorkspaceIssues({ query, orderBy: "updatedAt" });
+    const [, issueSection, errorSections] = view.props.children as [Element, Element, (Element | undefined)[]];
+    const rows = (issueSection.props.children as Element[]).map(({ props }) => props as {
+      issue: { id: string };
+      mutate: (request: Promise<unknown>) => Promise<unknown>;
+    });
+    const pagination = view.props.pagination as { hasMore: boolean; onLoadMore: () => void };
+    return { rows, pagination, errors: errorSections.filter((section) => section !== undefined) };
+  }
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  render();
+  await settle();
+  return {
+    render,
+    settle,
+    requests,
+    ids: () => render().rows.map(({ issue }) => issue.id),
+    async more() {
+      const { pagination } = render();
+      assert.ok(pagination.hasMore);
+      pagination.onLoadMore();
+      await settle();
+    },
+  };
+}
+
+function searchIssue(id: string, day: number) {
+  return { id, updatedAt: new Date(Date.UTC(2026, 11, day)) };
+}
+
+test("retrying an edited workspace keeps the visible issues from other workspaces", async (t) => {
+  let unavailable = false;
+  const list = await combinedSearchFixture(t, (workspace, cursor) => {
+    if (workspace === organizationB) return { data: [searchIssue("B-1", 11), searchIssue("B-2", 8)] };
+    if (!cursor) return { data: [searchIssue("A-1", 12), searchIssue("A-2", 10)], cursor: "alpha-next" };
+    if (unavailable) throw new Error("Temporary failure reading the next page");
+    if (cursor === "alpha-next") return { data: [searchIssue("A-3", 9)], cursor: "alpha-last" };
+    return { data: [searchIssue("A-4", 7)] };
+  });
+  await list.more();
+  assert.deepEqual(list.ids(), ["A-1", "B-1", "A-2", "A-3"]);
+  unavailable = true;
+  await list.render().rows[0].mutate(Promise.resolve());
+  const [failure] = list.render().errors;
+  assert.ok(failure);
+  const visible = list.ids();
+  assert.ok(visible.includes("B-2"));
+  const retry = (failure.props.children as { props: { retry: () => void } }).props.retry;
+  unavailable = false;
+  const beforeRetry = list.requests.length;
+  retry();
+  assert.deepEqual(list.ids(), visible);
+  await list.settle();
+  assert.deepEqual(list.ids(), [...visible, "A-4"]);
+  assert.deepEqual(list.requests.slice(beforeRetry), [
+    [organizationA, undefined], [organizationA, "alpha-next"], [organizationA, "alpha-last"],
+  ]);
+});
+
+test("an edit refresh keeps issues that appear while another workspace is loading a page", async (t) => {
+  const betaFirst = Promise.withResolvers<SearchPage>();
+  const betaNext = Promise.withResolvers<SearchPage>();
+  const loadingEditPage = Promise.withResolvers<void>();
+  const finishEditPage = Promise.withResolvers<void>();
+  let edited = false;
+  const list = await combinedSearchFixture(t, async (workspace, cursor) => {
+    if (workspace === organizationB) return cursor ? betaNext.promise : betaFirst.promise;
+    if (!cursor) return { data: [searchIssue("A-1", edited ? 16 : 15), searchIssue("A-2", 13)], cursor: "alpha-second" };
+    if (cursor === "alpha-second") {
+      if (edited) {
+        loadingEditPage.resolve();
+        await finishEditPage.promise;
+      }
+      return { data: [searchIssue("A-3", 12), searchIssue("A-4", 11)], cursor: "alpha-third" };
+    }
+    return { data: [searchIssue("A-5", 10), searchIssue("A-6", 8)], cursor: "alpha-fourth" };
+  });
+  await list.more();
+  await list.more();
+  betaFirst.resolve({ data: [searchIssue("B-1", 14), searchIssue("B-2", 12)], cursor: "beta-next" });
+  await list.settle();
+  await list.more();
+  edited = true;
+  const update = list.render().rows[0].mutate(Promise.resolve());
+  try {
+    await Promise.race([loadingEditPage.promise, update]);
+    betaNext.resolve({ data: [searchIssue("B-3", 9), searchIssue("B-4", 6)] });
+    await list.settle();
+    assert.ok(list.ids().includes("B-3"));
+  } finally {
+    finishEditPage.resolve();
+    await update;
+  }
+  assert.ok(list.ids().includes("B-3"));
+  assert.ok(list.ids().includes("A-6"));
+});
+
+test("combined issue rows recover failed metadata on a new search and keep their write destinations", async (t) => {
+  const { api, calls, intercept, runtime } = fixture(t);
+  const alpha = await api.workspaces.register("test-key-a");
+  const beta = await api.workspaces.register("test-key-b");
+  let betaPrioritiesAvailable = false;
+  intercept.beforeResponse = async ({ key, query }) => {
+    if (query.includes("issuePriorityValues")) {
+      if (key === "test-key-b" && !betaPrioritiesAvailable) {
+        return Response.json({ errors: [{ message: "Temporary outage" }] }, { status: 503 });
+      }
+      return Response.json({ data: { issuePriorityValues: [{ priority: 1, label: key }] } });
+    }
+  };
+  const makeIssue = (id: string, day: number) => ({
+    id, identifier: "ENG-1", title: "Same issue title", createdAt: new Date(Date.UTC(2026, 11, day)),
+  });
+  const rows = [
+    { workspace: alpha, data: [makeIssue(issueA, 10), makeIssue("older-alpha", 8)], revision: 1, loading: false },
+    { workspace: beta, data: [makeIssue(issueB, 9)], revision: 1, loading: false },
+  ];
+  type Element = { type: unknown; props: Record<string, unknown> };
+  const jsx = (type: unknown, props: Element["props"]): Element => ({ type, props });
+  type Session = import("../src/workspaces/connection.ts").WorkspaceSession;
+  let requests: Promise<unknown>[] = [];
+  let results: unknown[] | undefined;
+  let hookIndex = 0;
+  let workspaceLoads: unknown;
+  const ui = runtime({
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: { useMemo: (fn: () => unknown) => (workspaceLoads ??= fn()), useEffect: () => {} },
+    "@raycast/api": { List: { Item: "Item", Section: "Section", EmptyView: "EmptyView" }, ActionPanel: "ActionPanel" },
+    "@raycast/utils": {
+      usePromise(fn: (...args: unknown[]) => Promise<unknown>, args: unknown[]) {
+        if (results) return { data: results[hookIndex++] };
+        requests.push(fn(...args));
+        return {};
+      },
+    },
+    "./WorkspaceQueryList": {
+      useWorkspacePages: () => ({ rows, mutateFor: (workspace: typeof alpha) => workspace.connectionId }),
+    },
+    "./WorkspaceContext": { WorkspaceProvider: "WorkspaceProvider", SwitchWorkspaceAction: "SwitchWorkspaceAction" },
+    "./IssueListItem": { default: "IssueListItem", __esModule: true },
+    "../workspaces/connection": api,
+  });
+  const { CombinedWorkspaceIssues } = ui<{ CombinedWorkspaceIssues: (props: Record<string, unknown>) => Element }>("components/CombinedWorkspaceIssues");
+  async function renderQuery(key: string) {
+    const children = CombinedWorkspaceIssues({ query: { key }, orderBy: "createdAt" }).props.children as Element[];
+    const issues = children[1].props.children as Element[];
+    const render = (row: Element) => (row.type as (props: Element["props"]) => Element | null)(row.props);
+    requests = [];
+    results = undefined;
+    issues.forEach(render);
+    results = await Promise.all(requests);
+    hookIndex = 0;
+    return issues.map((row) => render(row)!);
+  }
+  const rendered = await renderQuery("initial query");
+  const sessions = rendered.map(({ props }) => props.session as Session);
+  assert.deepEqual(sessions.map(({ workspace }) => workspace.id), [alpha.id, beta.id, alpha.id]);
+  assert.equal(sessions[0], sessions[2]);
+  const metadataCalls = calls.filter(({ query }) => query.includes("issuePriorityValues"));
+  assert.deepEqual(metadataCalls.map(({ key }) => key).sort(), ["test-key-a", "test-key-b"]);
+  assert.equal((rendered[1].props.children as Element).props.priorities, undefined);
+  betaPrioritiesAvailable = true;
+  const beforeRecovery = calls.length;
+  const recovered = await renderQuery("new query");
+  const priorities = (recovered[1].props.children as Element).props.priorities as
+    { priority: number; label: string }[] | undefined;
+  assert.deepEqual(priorities?.map(({ priority, label }) => [priority, label]), [[1, "test-key-b"]]);
+  assert.equal(calls.slice(beforeRecovery).length, 1);
+  assert.equal(calls.at(-1)?.key, "test-key-b");
+  assert.deepEqual(rendered.map(({ props }) => (props.children as Element).props.mutateList), [alpha.connectionId, beta.connectionId, alpha.connectionId]);
+  await api.workspaces.select(alpha);
+  await sessions[1].linearClient.updateIssue(issueB, { title: "Updated Beta" });
+  assert.equal(calls.at(-1)?.key, "test-key-b");
+});
+
 test("issue rows and detail render their own logo or fallback and preserve titles and status", async (t) => {
   const { api, load, runtime } = fixture(t);
   const artwork = load<typeof import("../src/workspaces/workspaceLogo.ts")>("workspaces/workspaceLogo");
@@ -1172,7 +1477,7 @@ test("issue rows and detail render their own logo or fallback and preserve title
     "../helpers/users": { getUserIcon: () => "user-icon" },
   });
   type Issue = import("../src/api/getIssues.ts").IssueResult;
-  type Props = { issue: Issue };
+  type Props = { issue: Issue; showWorkspaceName?: boolean; orderBy?: "createdAt" | "updatedAt" };
   const { default: row } = ui<{ default: (props: Props) => Element }>("components/IssueListItem.tsx");
   const { default: detail } = ui<{ default: (props: Props) => Element }>("components/IssueDetail.tsx");
   const { WorkspaceProvider } =
@@ -1197,6 +1502,7 @@ test("issue rows and detail render their own logo or fallback and preserve title
     priority: 1,
     priorityLabel: "Urgent",
     updatedAt: new Date("2026-12-01"),
+    createdAt: new Date("2026-11-12"),
     labels: { nodes: [] },
     team: { id: teamA, issueEstimationType: "notUsed", issueEstimationAllowZero: false, issueEstimationExtended: false },
   };
@@ -1213,6 +1519,10 @@ test("issue rows and detail render their own logo or fallback and preserve title
   assert.notEqual(betaRow.id, alphaRow.id);
   assert.equal(betaRow.title, alphaRow.title);
   assert.deepEqual(betaRow.icon, { value: { source: fallback, fallback: "building" }, tooltip: "Beta" });
+  const combined = row({ issue: betaIssue, showWorkspaceName: true, orderBy: "createdAt" }).props;
+  assert.equal(combined.id, betaRow.id);
+  assert.equal(combined.subtitle, "ENG-1 • Beta");
+  assert.ok((combined.accessories as { date?: Date }[]).some(({ date }) => date?.getTime() === issue.createdAt.getTime()));
   assert.equal(
     detail({ issue: betaIssue }).props.markdown,
     `# ![Beta](${fallback}?raycast-width=24&raycast-height=24) Same issue title`,

@@ -10,14 +10,17 @@ import { WorkspaceError, workspaceRef, type Workspace } from "../workspaces/work
 import { SwitchWorkspaceAction, WorkspaceProvider } from "./WorkspaceContext";
 import { WorkspaceDropdown } from "./WorkspaceReadView";
 
-type Query<T> = {
+export type WorkspaceQuery<T> = {
   key: string;
   workspaces: Workspace[];
   load: (session: WorkspaceSession, cursor?: string) => Promise<Page<T>>;
   append?: (previous: T, next: T) => T;
 };
 
-export function useWorkspacePages<T>({ key, workspaces, load, append }: Query<T>) {
+export function useWorkspacePages<T>(
+  { key, workspaces, load, append }: WorkspaceQuery<T>,
+  prepareRefresh?: (readRows: () => WorkspacePage<T>[]) => (data: T) => boolean,
+) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const controller = useMemo(
     () =>
@@ -55,6 +58,10 @@ export function useWorkspacePages<T>({ key, workspaces, load, append }: Query<T>
     return controller.cancel;
   }, [controller]);
 
+  function refresh(workspace: Workspace) {
+    return controller.refresh(workspace, prepareRefresh?.(controller.rows));
+  }
+
   function mutateFor(workspace: Workspace): MutatePromise<T | undefined> {
     return async (request, options) => {
       const data = controller.rows().find((row) => row.workspace.id === workspace.id)?.data;
@@ -67,11 +74,11 @@ export function useWorkspacePages<T>({ key, workspaces, load, append }: Query<T>
           controller.update(workspace, typeof rollback === "function" ? rollback(data) : data);
         throw error;
       } finally {
-        if (options?.shouldRevalidateAfter !== false) await controller.refresh(workspace);
+        if (options?.shouldRevalidateAfter !== false) await refresh(workspace);
       }
     };
   }
-  return { rows: controller.rows(), refresh: controller.refresh, loadMore: controller.loadMore, mutateFor };
+  return { rows: controller.rows(), refresh, loadMore: controller.loadMore, mutateFor };
 }
 
 export function ReadWorkspaceSection({ workspace, children }: { workspace: Workspace; children: ReactNode }) {
@@ -123,7 +130,7 @@ export function WorkspaceQueryList<T>({
   wrapSections = true,
   ...props
 }: ComponentProps<typeof List> & {
-  query: Query<T>;
+  query: WorkspaceQuery<T>;
   render: (row: WorkspacePage<T>, mutate: MutatePromise<T | undefined>) => ReactNode;
   renderLocal?: (workspace: Workspace) => ReactNode;
   emptyTitle: string;

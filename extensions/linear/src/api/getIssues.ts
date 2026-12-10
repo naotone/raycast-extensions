@@ -18,6 +18,7 @@ import type { LinearClients } from "./linearClient";
 import { getPaginated, PageInfo } from "./pagination";
 
 type IssueFilter = NonNullable<Parameters<LinearClient["issues"]>[0]>["filter"];
+export type IssueDateOrder = "createdAt" | "updatedAt";
 
 const DEFAULT_PAGE_SIZE = 50;
 const DEFAULT_LIMIT = 50;
@@ -63,6 +64,7 @@ export const IssueFragment = `
   priorityLabel
   estimate
   dueDate
+  createdAt
   updatedAt
   url
   number
@@ -134,6 +136,7 @@ export type IssueResult = Pick<
   | "url"
   | "branchName"
   | "priorityLabel"
+  | "createdAt"
   | "updatedAt"
   | "estimate"
   | "dueDate"
@@ -162,15 +165,15 @@ export type IssueResult = Pick<
   projectMilestone?: Pick<ProjectMilestone, "id" | "name" | "targetDate">;
 };
 
-export async function getLastUpdatedIssues(clients: LinearClients, after?: string) {
+export async function getRecentIssues(clients: LinearClients, after?: string, orderBy: IssueDateOrder = "updatedAt") {
   const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { issues: { nodes: IssueResult[]; pageInfo: { endCursor: string; hasNextPage: boolean } } },
-    Record<string, unknown>
+    { after?: string; orderBy: IssueDateOrder }
   >(
     `
-      query($after: String) {
-        issues(first: 25, orderBy: updatedAt, after: $after${getCompletedIssuesFilter()}) {
+      query($after: String, $orderBy: PaginationOrderBy!) {
+        issues(first: 25, orderBy: $orderBy, after: $after${getCompletedIssuesFilter()}) {
           nodes {
             ${IssueFragment}
           }
@@ -181,7 +184,7 @@ export async function getLastUpdatedIssues(clients: LinearClients, after?: strin
         }
       }
     `,
-    { after },
+    { after, orderBy },
   );
 
   return { issues: data?.issues.nodes, pageInfo: data?.issues.pageInfo };
@@ -193,15 +196,23 @@ export async function searchIssues(
   after?: string,
   first = 25,
   filter?: IssueFilter,
+  orderBy?: IssueDateOrder,
 ) {
   const { graphQLClient } = clients;
   const { data } = await graphQLClient.rawRequest<
     { searchIssues: { nodes: IssueResult[]; pageInfo: { endCursor: string; hasNextPage: boolean } } },
-    { term: string; after?: string; first: number; includeArchived: boolean; filter?: IssueFilter }
+    {
+      term: string;
+      after?: string;
+      first: number;
+      includeArchived: boolean;
+      filter?: IssueFilter;
+      orderBy?: IssueDateOrder;
+    }
   >(
     `
-      query($term: String!, $after: String, $first: Int, $includeArchived: Boolean, $filter: IssueFilter) {
-        searchIssues(first: $first, term: $term, after: $after, includeArchived: $includeArchived, filter: $filter) {
+      query($term: String!, $after: String, $first: Int, $includeArchived: Boolean, $filter: IssueFilter, $orderBy: PaginationOrderBy) {
+        searchIssues(first: $first, term: $term, after: $after, includeArchived: $includeArchived, filter: $filter, orderBy: $orderBy) {
           nodes {
             ${IssueFragment}
           }
@@ -212,7 +223,7 @@ export async function searchIssues(
         }
       }
     `,
-    { term: query, after, first, includeArchived: false, filter },
+    { term: query, after, first, includeArchived: false, filter, orderBy },
   );
 
   return { issues: data?.searchIssues.nodes, pageInfo: data?.searchIssues.pageInfo };

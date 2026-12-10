@@ -5,6 +5,7 @@ export type WorkspacePage<T> = {
   workspace: Workspace;
   data?: T;
   cursor?: string;
+  revision: number;
   loading: boolean;
   error?: Error;
 };
@@ -43,6 +44,7 @@ export function createWorkspacePages<T>(
       {
         workspace,
         data: workspace.needsKey ? undefined : options.readCache?.(workspace),
+        revision: 0,
         loading: true,
       },
     ]),
@@ -60,22 +62,35 @@ export function createWorkspacePages<T>(
     options.onChange();
   }
 
-  async function fetchPage(row: WorkspacePage<T>, cursor?: string) {
+  async function fetchPage(row: WorkspacePage<T>, cursor?: string, refreshUntil?: (data: T) => boolean) {
     const { workspace } = row;
     pending.get(workspace.id)?.abort();
     const request = new AbortController();
     pending.set(workspace.id, request);
-    edit(workspace, { loading: true, error: undefined });
-    try {
+    edit(workspace, { loading: true, error: refreshUntil ? row.error : undefined });
+    const visited = new Set<string>();
+    async function loadPage(after?: string) {
+      if (after) visited.add(after);
       const page = await queue(async () => {
         request.signal.throwIfAborted();
-        return load(workspace, cursor, request.signal);
+        return load(workspace, after, request.signal);
       });
-      if (request.signal.aborted) return;
-      if (cursor && page.cursor === cursor) throw new Error("Linear did not return the next page.");
-      const data = cursor && row.data !== undefined && options.append ? options.append(row.data, page.data) : page.data;
-      if (!cursor) options.writeCache?.(workspace, data);
-      edit(workspace, { data, cursor: page.cursor, loading: false });
+      request.signal.throwIfAborted();
+      if (page.cursor && visited.has(page.cursor)) throw new Error("Linear did not return the next page.");
+      return page;
+    }
+    try {
+      const first = await loadPage(cursor);
+      let data = cursor && row.data !== undefined && options.append ? options.append(row.data, first.data) : first.data;
+      let next = first.cursor;
+      while (next && options.append && refreshUntil && !refreshUntil(data)) {
+        const page = await loadPage(next);
+        data = options.append(data, page.data);
+        next = page.cursor;
+      }
+      request.signal.throwIfAborted();
+      if (!cursor) options.writeCache?.(workspace, first.data);
+      edit(workspace, { data, cursor: next, revision: row.revision + 1, loading: false, error: undefined });
     } catch (error) {
       if (request.signal.aborted) return;
       edit(workspace, { loading: false, error: error instanceof Error ? error : new Error(String(error)) });
@@ -90,15 +105,21 @@ export function createWorkspacePages<T>(
       active = true;
       await Promise.all(entriesWithPages().map((row) => fetchPage(row)));
     },
-    async refresh(workspace: Workspace) {
+    async refresh(workspace: Workspace, refreshUntil?: (data: T) => boolean) {
       const row = entries.get(workspace.id);
-      if (row && active) await fetchPage(row);
+      if (row && active) await fetchPage(row, undefined, refreshUntil);
     },
-    async loadMore() {
+    async loadMore(connectionIds?: readonly string[]) {
       if (!active) return;
       await Promise.all(
         entriesWithPages()
-          .filter((row) => row.cursor && !row.loading && !row.error)
+          .filter(
+            (row) =>
+              row.cursor &&
+              !row.loading &&
+              !row.error &&
+              (!connectionIds || connectionIds.includes(row.workspace.connectionId)),
+          )
           .map((row) => fetchPage(row, row.cursor)),
       );
     },
