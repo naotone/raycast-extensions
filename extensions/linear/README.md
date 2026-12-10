@@ -41,11 +41,14 @@ npm --prefix extensions/linear run dev
 3. Repeat for each workspace. Search and notification commands default to **All Workspaces** when at least two are connected. Choose **Use Workspace** from a workspace's actions to start those commands with one workspace. Select **All Workspaces** and choose **Use All Workspaces for Reads** to restore the combined default.
 4. Use **Update API Key** to replace a key with one from the same workspace and user. Expired or revoked keys prompt for an update. A key with restricted permissions can still use the operations Linear grants it.
 
+In **Manage Linear Workspaces**, use **Move Workspace Higher** or **Move Workspace Lower** on a workspace to set the order used by workspace lists, groups, and pickers throughout the extension.
+
 The extension stores keys in Raycast's encrypted LocalStorage. **Disconnect Workspace** removes its key, drafts, and cached data. Manage the key itself in Linear. Opening an issue command refreshes the organization logo for each workspace it displays. [Raycast storage](https://developers.raycast.com/api-reference/storage)
 
 ## Search, notifications, and issue actions
 
-- **Search Issues**, **My Issues**, **Created Issues**, and **Favorites** group results by workspace. Issue rows and detail headings show the source organization's logo. If the logo is missing or fails to load, a rounded icon shows the workspace's initials in a color assigned to that workspace. The workspace name is available on the row icon and in issue details. In **My Issues**, each workspace uses the user associated with its API key.
+- In **Search Issues**, use the search bar menu to select **Grouped by Workspace**, **Updated Recently**, **Created Recently**, or a single workspace. The recent views merge issues from all connected workspaces and show the workspace name on each row. The command remembers your last all-workspace view.
+- **My Issues**, **Created Issues**, and **Favorites** group results by workspace. Issue rows and detail headings show the source organization's logo. If the logo is missing or fails to load, a rounded icon shows the workspace's initials in a color assigned to that workspace. The workspace name is available on the row icon and in issue details. In **My Issues**, each workspace uses the user associated with its API key.
 - **Search Projects**, **Search Documents**, **Search Custom Views**, and **Active Cycle** identify the workspace for each result or team. Where a command has a **Filter by Workspace** dropdown or action, the selection applies only to that command.
 - **Notifications** and **Unread Notifications** group results by workspace. The menu shows a partial count if a workspace could not load. **Mark All as Read in [workspace]** applies to the unread items shown in that workspace. Open notifications from a workspace's menu section to see its inbox alone.
 - If one workspace fails to load, results from other workspaces remain available. Issue details, comments, updates, and child views keep the source workspace of the row you opened. Two workspaces can each contain an `ENG-1`.
