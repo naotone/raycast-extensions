@@ -131,6 +131,7 @@ type WorkspaceListProps = {
   onPick: (workspace: Workspace) => void | Promise<void>;
   title?: string;
   useAll?: () => void | Promise<void>;
+  onMove?: (workspace: Workspace, direction: -1 | 1) => void | Promise<void>;
 };
 
 export function WorkspaceList({
@@ -140,19 +141,34 @@ export function WorkspaceList({
   onPick,
   title = "Manage Linear Workspaces",
   useAll,
+  onMove,
 }: WorkspaceListProps) {
   const { pop } = useNavigation();
+  const [selection, setSelection] = useState<string>();
   function onSaved() {
     onChange();
     pop();
   }
 
+  async function move(workspace: Workspace, direction: -1 | 1) {
+    setSelection(workspace.connectionId);
+    await onMove?.(workspace, direction);
+  }
+
   const add = <Action.Push title="Add Workspace" icon={Icon.Plus} target={<WorkspaceKeyForm onSaved={onSaved} />} />;
+  const entries = snapshot?.entries ?? [];
   return (
-    <List navigationTitle={title} isLoading={isLoading} searchBarPlaceholder="Search connected workspaces">
+    <List
+      navigationTitle={title}
+      isLoading={isLoading}
+      searchBarPlaceholder="Search connected workspaces"
+      selectedItemId={onMove ? selection : undefined}
+      onSelectionChange={onMove ? (id) => setSelection(id ?? undefined) : undefined}
+    >
       <List.EmptyView title="No Linear Workspaces" actions={<ActionPanel>{add}</ActionPanel>} />
       {useAll && snapshot && snapshot.entries.length > 1 && (
         <List.Item
+          id="all-workspaces"
           title="All Workspaces"
           icon={Icon.Globe}
           accessories={snapshot.readMode !== "single" ? [{ text: "Default" }] : []}
@@ -164,8 +180,8 @@ export function WorkspaceList({
           }
         />
       )}
-      {snapshot?.entries.map((workspace) => {
-        const selected = snapshot.active?.id === workspace.id;
+      {entries.map((workspace, index) => {
+        const selected = snapshot?.active?.id === workspace.id;
         const update = (
           <Action.Push
             title="Update API Key"
@@ -175,15 +191,16 @@ export function WorkspaceList({
         );
         return (
           <List.Item
+            id={workspace.connectionId}
             key={workspace.connectionId}
             title={workspace.name}
             subtitle={workspace.viewerName}
-            icon={selected && snapshot.readMode === "single" ? Icon.CheckCircle : "linear-app-icon.png"}
+            icon={selected && snapshot?.readMode === "single" ? Icon.CheckCircle : "linear-app-icon.png"}
             accessories={
               workspace.needsKey
                 ? [{ text: "Update API key", icon: Icon.Warning }]
                 : selected
-                  ? [{ text: snapshot.readMode === "single" ? "Default" : "Last Selected" }]
+                  ? [{ text: snapshot?.readMode === "single" ? "Default" : "Last Selected" }]
                   : []
             }
             actions={
@@ -194,6 +211,12 @@ export function WorkspaceList({
                   <Action title="Use Workspace" icon={Icon.Check} onAction={() => onPick(workspace)} />
                 )}
                 {add}
+                {onMove && index > 0 && (
+                  <Action title="Move Workspace Higher" icon={Icon.ArrowUp} onAction={() => move(workspace, -1)} />
+                )}
+                {onMove && index < entries.length - 1 && (
+                  <Action title="Move Workspace Lower" icon={Icon.ArrowDown} onAction={() => move(workspace, 1)} />
+                )}
                 {workspace.needsKey ? null : update}
                 <Action.Push
                   title="Set Quick Issue Defaults"
@@ -252,6 +275,15 @@ export function WorkspaceManager({ workspace }: { workspace?: WorkspaceRef }) {
       snapshot={data}
       isLoading={isLoading}
       onChange={onChange}
+      onMove={async (workspace, direction) => {
+        try {
+          await workspaces.move(workspace, direction);
+          await revalidate();
+          await refreshNotificationMenu();
+        } catch (error) {
+          await showToast(Toast.Style.Failure, "Could Not Reorder Workspaces", getErrorMessage(error));
+        }
+      }}
       useAll={async () => {
         await workspaces.setReadMode("all");
         onChange();

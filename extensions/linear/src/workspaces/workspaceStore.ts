@@ -57,6 +57,7 @@ type Storage = {
 const metadataPrefix = "workspace:metadata:";
 const activeKey = "workspace:active";
 const readModeKey = "workspace:read-mode";
+const orderKey = "workspace:display-order";
 const metadataKey = (id: string) => `${metadataPrefix}${id}`;
 const credentialKey = (version: string) => `workspace:key:${version}`;
 const logoKey = (version: string) => `workspace:logo:${version}`;
@@ -65,6 +66,15 @@ const preferencesKey = (workspace: WorkspaceRef) => `workspace:quick-issue:${wor
 
 function decode<T>(value: unknown): T | undefined {
   return typeof value === "string" ? (JSON.parse(value) as T) : undefined;
+}
+
+function readOrder(value: unknown) {
+  try {
+    const order = decode<unknown>(value);
+    return Array.isArray(order) ? order.filter((id): id is string => typeof id === "string") : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function createWorkspaceStore(
@@ -98,6 +108,11 @@ export function createWorkspaceStore(
         ];
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+    const order = readOrder(items[orderKey]);
+    if (order) {
+      const rank = new Map(order.map((id, index) => [id, index]));
+      entries.sort((a, b) => (rank.get(a.connectionId) ?? order.length) - (rank.get(b.connectionId) ?? order.length));
+    }
     const selected = decode<WorkspaceRef>(items[activeKey]);
     const readMode = items[readModeKey];
     return {
@@ -179,6 +194,10 @@ export function createWorkspaceStore(
       await storage.setItem(key, apiKey);
       try {
         signal?.throwIfAborted();
+        const order = replacement ? undefined : readOrder(await storage.getItem(orderKey));
+        signal?.throwIfAborted();
+        if (order) await storage.setItem(orderKey, JSON.stringify([...order, workspace.connectionId]));
+        signal?.throwIfAborted();
         await storage.setItem(metadataKey(workspace.id), JSON.stringify(workspace));
       } catch (error) {
         await storage.removeItem(key);
@@ -204,6 +223,21 @@ export function createWorkspaceStore(
 
   function setReadMode(readMode: WorkspaceReadMode) {
     return change(() => storage.setItem(readModeKey, readMode));
+  }
+
+  function move(ref: WorkspaceRef, direction: -1 | 1) {
+    return change(async () => {
+      await current(ref);
+      const { entries } = await snapshot();
+      const index = entries.findIndex((workspace) => sameConnection(workspace, ref));
+      const next = index + direction;
+      if (index < 0 || next < 0 || next >= entries.length) return;
+
+      const order = entries.map(({ connectionId }) => connectionId);
+      const [id] = order.splice(index, 1);
+      order.splice(next, 0, id);
+      await storage.setItem(orderKey, JSON.stringify(order));
+    });
   }
 
   function saveLogo(workspace: Workspace, logoUrl: string | null) {
@@ -257,6 +291,7 @@ export function createWorkspaceStore(
     register,
     select,
     setReadMode,
+    move,
     saveLogo,
     disconnect,
     revoke,

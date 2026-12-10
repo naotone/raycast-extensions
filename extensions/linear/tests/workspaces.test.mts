@@ -231,6 +231,46 @@ test("registers and restores verified workspaces, keeping keys out of metadata",
   assert.equal((await api.openWorkspace()).workspace.id, organizationB);
 });
 
+test("managed workspace order is shared and survives key rotation, new connections and reconnects", async (t) => {
+  const { api, intercept, runtime } = fixture(t);
+  const beta = await api.workspaces.register("test-key-b");
+  const alpha = await api.workspaces.register("test-key-a");
+  const names = async () => (await api.workspaces.snapshot()).entries.map(({ name }) => name);
+  assert.deepEqual(await names(), ["Alpha", "Beta"]);
+  await api.workspaces.select(alpha);
+  await api.workspaces.setReadMode("single");
+  await api.workspaces.move(beta, -1);
+
+  const restored = runtime();
+  const reader = restored<WorkspaceAPI>("workspaces/connection");
+  const { default: listWorkspaces } = restored<typeof import("../src/tools/list-workspaces.ts")>("tools/list-workspaces");
+  const snapshot = await reader.workspaces.snapshot();
+  assert.deepEqual(snapshot.entries.map(({ connectionId }) => connectionId), [beta.connectionId, alpha.connectionId]);
+  assert.deepEqual((await listWorkspaces()).workspaces.map(({ name }) => name), ["Beta", "Alpha"]);
+  assert.equal(snapshot.active?.connectionId, alpha.connectionId);
+  assert.equal(snapshot.readMode, "single");
+
+  const replacement = await api.workspaces.register("test-key-a-read", alpha);
+  assert.equal(replacement.connectionId, alpha.connectionId);
+  assert.deepEqual(await names(), ["Beta", "Alpha"]);
+  intercept.beforeResponse = async ({ key, query }) => {
+    if (query.includes("VerifyWorkspace") && (key === "test-key-z" || key === "test-key-c")) {
+      return Response.json({ data: {
+        organization: { id: `org-${key}`, name: key === "test-key-z" ? "Zulu" : "Charlie", urlKey: key },
+        viewer: { id: `viewer-${key}`, name: "Viewer" },
+      } });
+    }
+  };
+  await api.workspaces.register("test-key-z");
+  await api.workspaces.register("test-key-c");
+  assert.deepEqual(await names(), ["Beta", "Alpha", "Zulu", "Charlie"]);
+  await api.workspaces.disconnect(beta);
+  const reconnected = await api.workspaces.register("test-key-b");
+  assert.notEqual(reconnected.connectionId, beta.connectionId);
+  assert.deepEqual(await names(), ["Alpha", "Zulu", "Charlie", "Beta"]);
+  await assert.rejects(api.workspaces.move(beta, -1), /disconnected/);
+});
+
 test("canceling a pending registration leaves the current connection and credentials alone", async (t) => {
   const { api, items, intercept } = fixture(t);
   const alpha = await api.workspaces.register("test-key-a");
@@ -969,16 +1009,18 @@ test("missing and unreadable logos use rounded local icons with workspace initia
   assert.equal(existsSync(new URL(betaImages.fallback!)), false);
 });
 
-test("Manage Linear Workspaces puts Add Workspace last and opens the key form", async (t) => {
+test("Manage Linear Workspaces moves the selected row and keeps Add Workspace last", async (t) => {
   const { api, runtime } = fixture(t);
   await api.workspaces.register("test-key-a");
-  await api.workspaces.register("test-key-b");
+  const beta = await api.workspaces.register("test-key-b");
   let refreshed = false;
   let popped = false;
+  let selected: string | undefined;
   type Element = { type: unknown; props: Record<string, unknown> };
   const jsx = (type: unknown, props: Element["props"]): Element => ({ type, props });
   const ui = runtime({
     "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: { useState: () => [selected, (id: string) => { selected = id; }] },
     "@raycast/utils": {},
     "@raycast/api": {
       Action: { Push: "Push", Style: {}, CopyToClipboard: "CopyToClipboard" },
@@ -990,15 +1032,26 @@ test("Manage Linear Workspaces puts Add Workspace last and opens the key form", 
   });
   const { WorkspaceKeyForm, WorkspaceList } =
     ui<typeof import("../src/components/WorkspaceManager.tsx")>("components/WorkspaceManager.tsx");
-  const view = WorkspaceList({
+  const render = async () => WorkspaceList({
     snapshot: await api.workspaces.snapshot(),
     onPick: () => {},
     onChange: () => { refreshed = true; },
     useAll: () => {},
+    onMove: (workspace, direction) => api.workspaces.move(workspace, direction),
   }) as unknown as Element;
+  const itemRows = (view: Element) => (view.props.children as Array<Element | Element[]>).flat().filter((child) => child?.type === "Item");
+  const view = await render();
   assert.equal(view.props.navigationTitle, "Manage Linear Workspaces");
-  const rows = (view.props.children as Array<Element | Element[]>).flat().filter((child) => child?.type === "Item");
+  const rows = itemRows(view);
   assert.deepEqual(rows.map(({ props }) => props.title), ["All Workspaces", "Alpha", "Beta", "Add Workspace"]);
+  const betaActions = (rows[2].props.actions as Element).props.children as (Element | null | false)[];
+  const moveUp = betaActions.find((action) => action && action.props.title === "Move Workspace Higher");
+  assert.ok(moveUp);
+  assert.ok(!betaActions.some((action) => action && action.props.title === "Move Workspace Lower"));
+  await (moveUp.props.onAction as () => Promise<void>)();
+  const moved = await render();
+  assert.equal(moved.props.selectedItemId, beta.connectionId);
+  assert.deepEqual(itemRows(moved).map(({ props }) => props.title), ["All Workspaces", "Beta", "Alpha", "Add Workspace"]);
   const { children } = (rows.at(-1)!.props.actions as Element).props;
   const push = children as Element;
   assert.equal(push.type, "Push");
